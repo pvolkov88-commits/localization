@@ -132,45 +132,45 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def crop_query_from_map(
-    map_bgr: np.ndarray,
-    map_raster,
+def render_query(
+    fetcher: MapFetcher,
     true_lat: float,
     true_lon: float,
+    query_zoom: int,
     case: CaseSpec,
-) -> tuple[np.ndarray, float, float]:
-    cx, cy = map_raster.latlon_to_pixel(true_lat, true_lon)
+) -> tuple[np.ndarray, int]:
+    """Render a nadir frame centered on (true_lat, true_lon) with the footprint
+    implied by altitude + HFOV.
+
+    Source tiles come from a higher zoom than the search map, so the query is
+    resampled from different pixels than the ones the localizer matches against.
+    """
     ground_w = 2 * case.altitude_m * math.tan(math.radians(case.hfov_deg) / 2)
-    m_per_px_x = (
-        abs(map_raster.east - map_raster.west)
-        * METERS_PER_DEG_LAT
-        * max(math.cos(math.radians(true_lat)), 1e-6)
-        / max(map_raster.width, 1)
+    # Fetch enough around the center to rotate the square footprint without borders.
+    half_m = 0.75 * ground_w
+    cos_lat = max(math.cos(math.radians(true_lat)), 1e-6)
+    d_lat = half_m / METERS_PER_DEG_LAT
+    d_lon = half_m / (METERS_PER_DEG_LAT * cos_lat)
+    src = fetcher.fetch_bbox(
+        north=true_lat + d_lat,
+        west=true_lon - d_lon,
+        south=true_lat - d_lat,
+        east=true_lon + d_lon,
+        zoom=query_zoom,
     )
-    side_px = int(
-        max(64, min(map_raster.width, map_raster.height) * 0.35, ground_w / max(m_per_px_x, 1e-6))
+    cx, cy = src.latlon_to_pixel(true_lat, true_lon)
+    side_px = int(round(ground_w / src.meters_per_pixel))
+    if side_px < 32:
+        raise RuntimeError(f"Footprint too small at zoom {src.zoom}: {side_px}px")
+
+    # Rotate around the true center and place it at the patch center in one warp.
+    M = cv2.getRotationMatrix2D((cx, cy), case.yaw_deg, 1.0)
+    M[0, 2] += side_px / 2.0 - cx
+    M[1, 2] += side_px / 2.0 - cy
+    patch = cv2.warpAffine(
+        src.image, M, (side_px, side_px), flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_REFLECT,
     )
-    # Keep query smaller than map for template matching.
-    side_px = int(min(side_px, map_raster.width * 0.45, map_raster.height * 0.45))
-    half = side_px // 2
-    x0 = int(np.clip(cx - half, 0, max(0, map_raster.width - side_px)))
-    y0 = int(np.clip(cy - half, 0, max(0, map_raster.height - side_px)))
-    patch = map_bgr[y0 : y0 + side_px, x0 : x0 + side_px].copy()
-    if patch.size == 0 or patch.shape[0] < 32:
-        raise RuntimeError("Failed to crop query patch from search map")
-
-    # GT = actual crop center (differs from requested true_* if clipped).
-    gt_lat, gt_lon = map_raster.pixel_to_latlon(x0 + side_px / 2.0, y0 + side_px / 2.0)
-
-    h, w = patch.shape[:2]
-    if abs(case.yaw_deg) > 1e-3:
-        M = cv2.getRotationMatrix2D((w / 2, h / 2), case.yaw_deg, 1.0)
-        patch = cv2.warpAffine(patch, M, (w, h), borderMode=cv2.BORDER_REFLECT)
-
-    crop = int(min(h, w) * 0.85)
-    y1 = (h - crop) // 2
-    x1 = (w - crop) // 2
-    patch = patch[y1 : y1 + crop, x1 : x1 + crop]
     query = cv2.resize(
         patch, (case.query_size, case.query_size), interpolation=cv2.INTER_AREA
     )
@@ -186,7 +186,7 @@ def crop_query_from_map(
     if case.blur_ksize and case.blur_ksize >= 3:
         k = case.blur_ksize | 1
         query = cv2.GaussianBlur(query, (k, k), 0)
-    return query, gt_lat, gt_lon
+    return query, src.zoom
 
 
 def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
@@ -212,9 +212,11 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
     plan = Georeferencer().plan(req, (case.query_size, case.query_size))
     search_map = fetcher.fetch(plan)
 
-    query, gt_lat, gt_lon = crop_query_from_map(
-        search_map.image, search_map, case.true_lat, case.true_lon, case
+    # Sensor resolution finer than the search map: one zoom above the planned one.
+    query, query_zoom = render_query(
+        fetcher, case.true_lat, case.true_lon, min(19, plan.map_zoom + 1), case
     )
+    gt_lat, gt_lon = case.true_lat, case.true_lon
     query_path = out_dir / "query.jpg"
     cv2.imwrite(str(query_path), query, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
 
@@ -222,19 +224,17 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
     expected = {
         "lat_deg": gt_lat,
         "lon_deg": gt_lon,
-        "requested_true_lat_deg": case.true_lat,
-        "requested_true_lon_deg": case.true_lon,
-        "prior_error_m": case.prior_error_m,
+        "prior_error_m": round(haversine_m(prior_lat, prior_lon, gt_lat, gt_lon), 1),
+        "query_source_zoom": query_zoom,
+        "query_gsd_m": round(plan.gsd_m, 4),
         "expect_success": case.expect_success,
     }
     (out_dir / "expected.json").write_text(
         json.dumps(expected, indent=2), encoding="utf-8"
     )
 
-    pipeline = LocalizationPipeline(
-        map_fetcher=fetcher,
-        localizer=Localizer(min_confidence=0.18, min_inliers=8),
-    )
+    # Same thresholds as the HTTP service.
+    pipeline = LocalizationPipeline(map_fetcher=fetcher, localizer=Localizer())
     ok = True
     error = None
     response = None

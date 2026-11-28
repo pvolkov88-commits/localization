@@ -1,0 +1,104 @@
+{
+  "noise_model_1sigma": {
+    "altitude_m": 5.0,
+    "yaw_deg": 3.0,
+    "pitch_deg": 2.0,
+    "roll_deg": 2.0,
+    "prior_m": 0.0
+  },
+  "err_threshold_m": 25.0,
+  "conf_fake_threshold": 0.5,
+  "n_per_case": 30,
+  "summaries": [
+    {
+      "case": "case_01_100m",
+      "n": 30,
+      "n_success": 30,
+      "n_reject_422": 0,
+      "efficiency": 1.0,
+      "fake_rate": 0.0,
+      "reject_rate": 0.0,
+      "err_median_m": 4.752232343649666,
+      "err_p90_m": 7.588776678315521,
+      "err_threshold_m": 25.0,
+      "conf_fake_threshold": 0.5
+    },
+    {
+      "case": "case_02_300m",
+      "n": 30,
+      "n_success": 30,
+      "n_reject_422": 0,
+      "efficiency": 0.8,
+      "fake_rate": 0.2,
+      "reject_rate": 0.0,
+      "err_median_m": 16.616476578821086,
+      "err_p90_m": 30.01109107753504,
+      "err_threshold_m": 25.0,
+      "conf_fake_threshold": 0.5
+    },
+    {
+      "case": "case_03_600m",
+      "n": 30,
+      "n_success": 30,
+      "n_reject_422": 0,
+      "efficiency": 0.36666666666666664,
+      "fake_rate": 0.6333333333333333,
+      "reject_rate": 0.0,
+      "err_median_m": 26.94785847679957,
+      "err_p90_m": 58.08437041181635,
+      "err_threshold_m": 25.0,
+      "conf_fake_threshold": 0.5
+    },
+    {
+      "case": "case_04_800m",
+      "n": 30,
+      "n_success": 30,
+      "n_reject_422": 0,
+      "efficiency": 0.3333333333333333,
+      "fake_rate": 0.6666666666666666,
+      "reject_rate": 0.0,
+      "err_median_m": 31.700045016457892,
+      "err_p90_m": 64.53784996421923,
+      "err_threshold_m": 25.0,
+      "conf_fake_threshold": 0.5
+    }
+  ],
+  "pitch_roundtrip": [
+    {
+      "case": "case_01_100m",
+      "pitch_deg": 10.0,
+      "footprint_offset_m": 17.6,
+      "error_m": 0.22,
+      "confidence": 0.91,
+      "nadir_warp_applied": true,
+      "n_inliers": 67
+    },
+    {
+      "case": "case_02_300m",
+      "pitch_deg": 10.0,
+      "footprint_offset_m": 52.9,
+      "error_m": 0.19,
+      "confidence": 0.91,
+      "nadir_warp_applied": true,
+      "n_inliers": 275
+    },
+    {
+      "case": "case_03_600m",
+      "pitch_deg": 10.0,
+      "footprint_offset_m": 105.8,
+      "error_m": 0.5,
+      "confidence": 0.901,
+      "nadir_warp_applied": true,
+      "n_inliers": 344
+    },
+    {
+      "case": "case_04_800m",
+      "pitch_deg": 10.0,
+      "footprint_offset_m": 141.1,
+      "error_m": 0.16,
+      "confidence": 0.907,
+      "nadir_warp_applied": true,
+      "n_inliers": 189
+    }
+  ]
+}

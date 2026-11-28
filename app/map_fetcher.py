@@ -48,6 +48,14 @@ class MapRaster:
     def width(self) -> int:
         return int(self.image.shape[1])
 
+    @property
+    def meters_per_pixel(self) -> float:
+        """Ground m/px along X at the raster's central latitude."""
+        lat_mid = 0.5 * (self.north + self.south)
+        cos_lat = max(math.cos(math.radians(lat_mid)), 1e-6)
+        width_m = abs(self.east - self.west) * METERS_PER_DEG_LAT * cos_lat
+        return width_m / max(self.width, 1)
+
     def pixel_to_latlon(self, x: float, y: float) -> tuple[float, float]:
         # Lon is linear in Web Mercator X; lat must be interpolated in mercator-Y.
         lon = self.west + (x / max(self.width, 1)) * (self.east - self.west)

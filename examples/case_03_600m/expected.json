@@ -1,8 +1,8 @@
 {
-  "lat_deg": 59.93383895673838,
-  "lon_deg": 30.35998821258545,
-  "requested_true_lat_deg": 59.931,
-  "requested_true_lon_deg": 30.36,
-  "prior_error_m": 5000,
+  "lat_deg": 59.931,
+  "lon_deg": 30.36,
+  "prior_error_m": 4995.1,
+  "query_source_zoom": 17,
+  "query_gsd_m": 1.3129,
   "expect_success": true
 }

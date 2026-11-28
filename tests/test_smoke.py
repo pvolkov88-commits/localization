@@ -109,6 +109,36 @@ def test_georeferencer_gsd_and_zoom() -> None:
     plan = Georeferencer().plan(meta, (1920, 1080))
     assert plan.gsd_m > 0
     assert 12 <= plan.map_zoom <= 20
+    assert plan.footprint_offset_north_m == 0.0
+
+
+def test_georeferencer_pitch_shifts_footprint() -> None:
+    """Pitch 15° at 300 m → ~80 m forward along yaw; yaw=0 → north."""
+    meta = LocalizationRequest(
+        lat_deg=55.75,
+        lon_deg=37.62,
+        altitude_m=300,
+        yaw_deg=0,
+        pitch_deg=15,
+        roll_deg=0,
+        hfov_deg=60,
+        search_radius_m=500,
+    )
+    plan = Georeferencer().plan(meta, (640, 640))
+    expected = 300.0 * math.tan(math.radians(15))
+    assert plan.footprint_offset_north_m == pytest.approx(expected, rel=1e-6)
+    assert plan.footprint_offset_east_m == pytest.approx(0.0, abs=1e-6)
+    assert plan.center_lat_deg > plan.aircraft_lat_deg
+    # Frame center ≠ aircraft: ~80 m at this altitude.
+    assert abs(plan.center_lat_deg - plan.aircraft_lat_deg) * METERS_PER_DEG_LAT > 70
+
+
+def test_nadir_warp_identity_at_zero_attitude() -> None:
+    img = _pattern_image(128, 128, seed=1)
+    out, mask, applied = Localizer._warp_to_nadir(img, 60, 45, 0.0, 0.0)
+    assert applied is False
+    assert out is img
+    assert mask.shape == (128, 128)
 
 
 def test_localizer_recovers_synthetic_shift() -> None:
@@ -147,15 +177,21 @@ def test_localizer_recovers_synthetic_shift() -> None:
         center_lat_deg=prior_lat,
         center_lon_deg=prior_lon,
         search_radius_m=radius_m,
-        gsd_m=0.5,
+        # Query is a 1:1 crop of the map, so its GSD equals the map's.
+        gsd_m=raster.meters_per_pixel,
         map_zoom=17,
         yaw_deg=0,
         pitch_deg=0,
         roll_deg=0,
+        altitude_m=200.0,
         image_width_px=query.shape[1],
         image_height_px=query.shape[0],
         hfov_deg=60,
         vfov_deg=45,
+        aircraft_lat_deg=prior_lat,
+        aircraft_lon_deg=prior_lon,
+        footprint_offset_north_m=0.0,
+        footprint_offset_east_m=0.0,
     )
 
     result = Localizer(min_confidence=0.15, min_inliers=8).localize(query, raster, plan)

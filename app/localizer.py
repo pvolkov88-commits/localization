@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 
 import cv2
@@ -23,6 +24,16 @@ class LocalizationResult:
     diagnostics: dict
 
 
+@dataclass
+class _FineMatch:
+    M: np.ndarray
+    n_inliers: int
+    inlier_ratio: float
+    residual_px: float
+    n_matches: int
+    backend: str
+
+
 class Localizer:
     def __init__(
         self,
@@ -31,12 +42,19 @@ class Localizer:
         min_inliers: int = 10,
         max_map_side: int = 2560,
         coarse_max_side: int = 1024,
+        coarse_roi_threshold: float = 0.25,
+        min_query_side: int = 48,
+        scale_bounds: tuple[float, float] = (0.6, 1.7),
     ) -> None:
         self.echo_prior = echo_prior
         self.min_confidence = min_confidence
         self.min_inliers = min_inliers
         self.max_map_side = max_map_side
         self.coarse_max_side = coarse_max_side
+        self.coarse_roi_threshold = coarse_roi_threshold
+        self.min_query_side = min_query_side
+        # Allowed ratio measured/expected scale; outside → wrong match or bad altitude.
+        self.scale_bounds = scale_bounds
 
     def localize(
         self,
@@ -65,45 +83,61 @@ class Localizer:
         if map_bgr.size == 0:
             raise LocalizationNotConverged("Empty map raster")
 
-        # Align query roughly north-up using yaw prior (yaw=0 means already north-up).
-        query_rot, rot_m = self._rotate_image(query_bgr, -plan.yaw_deg)
+        # 1) Pitch/roll → nadir warp (flat ground, H = K R⁻¹ K⁻¹).
+        query_nadir, nadir_mask, nadir_applied = self._warp_to_nadir(
+            query_bgr, plan.hfov_deg, plan.vfov_deg, plan.pitch_deg, plan.roll_deg
+        )
+        # 2) Yaw → north-up (same canvas; residual yaw is absorbed by RANSAC).
+        query_rot, rot_m = self._rotate_image(query_nadir, -plan.yaw_deg)
+        yaw_mask = self._rotated_valid_mask(query_nadir.shape[:2], rot_m)
+        valid_mask = cv2.bitwise_and(nadir_mask, yaw_mask)
 
         map_work, map_scale = self._downscale(map_bgr, self.max_map_side)
-        query_work, _ = self._downscale(query_rot, min(self.max_map_side, max(query_rot.shape[:2])))
+        map_gsd_work_m = map_raster.meters_per_pixel / map_scale
+
+        # Bring the query to the map's ground resolution: after this, a correct
+        # match has affine scale ≈ 1 and template matching is scale-consistent.
+        query_scale = plan.gsd_m / map_gsd_work_m
+        query_work = self._resize(query_rot, query_scale, cv2.INTER_AREA)
+        mask_work = self._resize(valid_mask, query_scale, cv2.INTER_NEAREST)
+        if min(query_work.shape[:2]) < self.min_query_side:
+            raise LocalizationNotConverged(
+                f"Query footprint too small at map resolution "
+                f"({query_work.shape[1]}x{query_work.shape[0]} px)"
+            )
 
         # --- Coarse: template matching on downscaled images ---
-        coarse = self._coarse_locate(query_work, map_work)
+        coarse = self._coarse_locate(query_work, map_work, -plan.yaw_deg)
         if coarse is None:
             raise LocalizationNotConverged("Coarse template matching failed")
+        ccx, ccy, coarse_score = coarse
 
-        cx, cy, cw, ch, coarse_score = coarse
-        # If coarse is weak, search the whole (scaled) map at the fine stage.
-        if coarse_score >= 0.25:
-            pad = int(0.4 * max(cw, ch))
-            x0 = max(0, cx - pad)
-            y0 = max(0, cy - pad)
-            x1 = min(map_work.shape[1], cx + cw + pad)
-            y1 = min(map_work.shape[0], cy + ch + pad)
+        if coarse_score >= self.coarse_roi_threshold:
+            half = int(0.9 * max(query_work.shape[:2]))
+            x0 = max(0, int(ccx) - half)
+            y0 = max(0, int(ccy) - half)
+            x1 = min(map_work.shape[1], int(ccx) + half)
+            y1 = min(map_work.shape[0], int(ccy) + half)
             roi = map_work[y0:y1, x0:x1]
+            search_area = "coarse_roi"
         else:
             x0, y0 = 0, 0
             roi = map_work
+            search_area = "full_map"
         if roi.size == 0:
             raise LocalizationNotConverged("Empty map ROI after coarse stage")
 
-        # --- Fine: SIFT/ORB + RANSAC affine ---
-        fine = self._fine_match(query_work, roi)
+        # --- Fine: SIFT/ORB + RANSAC similarity ---
+        fine = self._fine_match(query_work, mask_work, roi)
         if fine is None:
-            # Fall back to coarse center if template score is strong enough.
-            if coarse_score < 0.35:
+            # Coarse-only is easy to fake on repetitive texture — demand a strong peak.
+            if coarse_score < 0.60:
                 raise LocalizationNotConverged(
                     f"Fine matching failed and coarse score too low ({coarse_score:.3f})"
                 )
-            mx = (cx + cw / 2.0) / map_scale
-            my = (cy + ch / 2.0) / map_scale
-            if not np.isfinite(coarse_score):
-                raise LocalizationNotConverged("Non-finite coarse score")
-            confidence = float(np.clip(0.45 * coarse_score, 0.0, 0.7))
+            mx = ccx / map_scale
+            my = ccy / map_scale
+            confidence = float(np.clip(0.40 * coarse_score, 0.0, 0.55))
             diagnostics = {
                 "method": "coarse_only",
                 "coarse_score": float(coarse_score),
@@ -111,11 +145,13 @@ class Localizer:
                 "map_scale": map_scale,
             }
         else:
-            M, n_inliers, inlier_ratio, residual, matches_total = fine
-            affine_scale = float(np.hypot(M[0, 0], M[0, 1]))
-            if affine_scale < 0.45 or affine_scale > 2.2:
+            M = fine.M
+            affine_scale = float(np.hypot(M[0, 0], M[1, 0]))
+            lo, hi = self.scale_bounds
+            if affine_scale < lo or affine_scale > hi:
                 raise LocalizationNotConverged(
-                    f"Implausible affine scale {affine_scale:.2f}"
+                    f"Implausible scale {affine_scale:.2f} vs expected 1.0 "
+                    f"(check altitude / camera FOV)"
                 )
 
             # Query center in query_work coords → ROI → map_work → full map pixels.
@@ -126,9 +162,9 @@ class Localizer:
             mx = (mapped[0] + x0) / map_scale
             my = (mapped[1] + y0) / map_scale
 
-            conf_inliers = min(1.0, n_inliers / 40.0)
-            conf_ratio = inlier_ratio
-            conf_residual = float(np.clip(1.0 - residual / 8.0, 0.0, 1.0))
+            conf_inliers = min(1.0, fine.n_inliers / 40.0)
+            conf_ratio = fine.inlier_ratio
+            conf_residual = float(np.clip(1.0 - fine.residual_px / 8.0, 0.0, 1.0))
             conf_coarse = max(float(coarse_score), 0.0)
             confidence = float(
                 np.clip(
@@ -140,21 +176,33 @@ class Localizer:
                     1.0,
                 )
             )
+            # Scale and rotation of the fit are measurements too (altitude, yaw error).
+            gsd_measured_m = plan.gsd_m * affine_scale
+            altitude_from_scale_m = (
+                gsd_measured_m
+                * plan.image_width_px
+                / (2.0 * math.tan(math.radians(plan.hfov_deg) / 2.0))
+            )
             diagnostics = {
                 "method": "coarse_plus_features",
+                "search_area": search_area,
                 "coarse_score": float(coarse_score),
-                "n_inliers": int(n_inliers),
-                "n_matches": int(matches_total),
-                "inlier_ratio": float(inlier_ratio),
-                "residual_px": float(residual),
+                "n_inliers": int(fine.n_inliers),
+                "n_matches": int(fine.n_matches),
+                "inlier_ratio": float(fine.inlier_ratio),
+                "residual_px": float(fine.residual_px),
+                "residual_m": float(fine.residual_px * map_gsd_work_m),
                 "affine_scale": affine_scale,
+                "residual_rotation_deg": float(math.degrees(math.atan2(M[1, 0], M[0, 0]))),
+                "gsd_measured_m": float(gsd_measured_m),
+                "altitude_from_scale_m": float(altitude_from_scale_m),
                 "map_scale": map_scale,
-                "feature_backend": self._last_backend,
+                "feature_backend": fine.backend,
             }
 
-            if n_inliers < self.min_inliers and coarse_score < 0.5:
+            if fine.n_inliers < self.min_inliers and coarse_score < 0.5:
                 raise LocalizationNotConverged(
-                    f"Too few inliers ({n_inliers}) and weak coarse score"
+                    f"Too few inliers ({fine.n_inliers}) and weak coarse score"
                 )
 
         if confidence < self.min_confidence:
@@ -167,11 +215,18 @@ class Localizer:
             {
                 "map_pixel_x": float(mx),
                 "map_pixel_y": float(my),
+                "map_gsd_m": float(map_raster.meters_per_pixel),
+                "query_scale_to_map": float(query_scale),
+                "query_work_size_px": [int(query_work.shape[1]), int(query_work.shape[0])],
                 "yaw_applied_deg": float(-plan.yaw_deg),
+                "pitch_deg": float(plan.pitch_deg),
+                "roll_deg": float(plan.roll_deg),
+                "nadir_warp_applied": nadir_applied,
+                "footprint_offset_north_m": float(plan.footprint_offset_north_m),
+                "footprint_offset_east_m": float(plan.footprint_offset_east_m),
                 "map_source": map_raster.source,
                 "map_zoom": map_raster.zoom,
                 "gsd_m": plan.gsd_m,
-                "rotation_matrix": rot_m.tolist() if rot_m is not None else None,
             }
         )
         return LocalizationResult(
@@ -181,36 +236,29 @@ class Localizer:
             diagnostics=diagnostics,
         )
 
-    _last_backend: str = "none"
-
     def _coarse_locate(
-        self, query: np.ndarray, map_img: np.ndarray
-    ) -> tuple[int, int, int, int, float] | None:
+        self, query: np.ndarray, map_img: np.ndarray, rotation_deg: float
+    ) -> tuple[float, float, float] | None:
+        """Return (center_x, center_y, score) of the query center in map_img coords."""
         q_gray = self._preprocess(query)
         m_gray = self._preprocess(map_img)
 
-        # Further downscale for speed on large search areas.
-        # scale = out_size / in_size  →  map_coords = small_coords / scale
+        # Template = largest centered rectangle free of rotation-border artifacts;
+        # its center coincides with the query center.
+        h, w = q_gray.shape[:2]
+        k = self._inscribed_factor(w, h, rotation_deg)
+        tw, th = max(8, int(w * k)), max(8, int(h * k))
+        tx0, ty0 = (w - tw) // 2, (h - th) // 2
+        template = q_gray[ty0 : ty0 + th, tx0 : tx0 + tw]
+
+        # Same factor for map and template keeps them at equal ground resolution.
         m_small, m_s = self._downscale_gray(m_gray, self.coarse_max_side)
-        q_target = min(self.coarse_max_side, max(64, int(max(q_gray.shape) * m_s)))
-        q_small, _ = self._downscale_gray(q_gray, q_target)
+        q_small = self._resize(template, m_s, cv2.INTER_AREA)
 
-        # Query template must be smaller than the map.
         if q_small.shape[0] >= m_small.shape[0] or q_small.shape[1] >= m_small.shape[1]:
-            scale = min(
-                (m_small.shape[0] * 0.45) / max(q_small.shape[0], 1),
-                (m_small.shape[1] * 0.45) / max(q_small.shape[1], 1),
-            )
-            if scale <= 0:
-                return None
-            q_small = cv2.resize(
-                q_small,
-                (
-                    max(8, int(q_small.shape[1] * scale)),
-                    max(8, int(q_small.shape[0] * scale)),
-                ),
-            )
-
+            return None
+        if min(q_small.shape[:2]) < 8:
+            return None
         # Reject nearly uniform queries (no texture → unreliable match).
         if float(q_small.std()) < 2.0:
             return None
@@ -220,33 +268,22 @@ class Localizer:
         if not np.isfinite(max_val):
             return None
 
-        tw = int(round(q_small.shape[1] / m_s))
-        th = int(round(q_small.shape[0] / m_s))
-        mx = int(round(max_loc[0] / m_s))
-        my = int(round(max_loc[1] / m_s))
-        tw = max(8, min(tw, map_img.shape[1]))
-        th = max(8, min(th, map_img.shape[0]))
-        mx = int(np.clip(mx, 0, max(0, map_img.shape[1] - tw)))
-        my = int(np.clip(my, 0, max(0, map_img.shape[0] - th)))
-        return mx, my, tw, th, float(max_val)
+        cx = (max_loc[0] + q_small.shape[1] / 2.0) / m_s
+        cy = (max_loc[1] + q_small.shape[0] / 2.0) / m_s
+        return cx, cy, float(max_val)
 
     def _fine_match(
-        self, query: np.ndarray, roi: np.ndarray
-    ) -> tuple[np.ndarray, int, float, float, int] | None:
+        self, query: np.ndarray, query_mask: np.ndarray, roi: np.ndarray
+    ) -> _FineMatch | None:
         q_gray = self._preprocess(query)
         r_gray = self._preprocess(roi)
-        kp_q, des_q, backend = self._detect_describe(q_gray)
-        kp_r, des_r, _ = self._detect_describe(r_gray)
-        self._last_backend = backend
+        kp_q, des_q, backend = self._detect_describe(q_gray, query_mask)
+        kp_r, des_r, _ = self._detect_describe(r_gray, None, force=backend)
         if des_q is None or des_r is None or len(kp_q) < 8 or len(kp_r) < 8:
             return None
 
-        if backend == "sift":
-            matcher = cv2.BFMatcher(cv2.NORM_L2)
-        else:
-            matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
-
-        knn = matcher.knnMatch(des_q, des_r, k=2)
+        norm = cv2.NORM_L2 if backend == "sift" else cv2.NORM_HAMMING
+        knn = cv2.BFMatcher(norm).knnMatch(des_q, des_r, k=2)
         good: list[cv2.DMatch] = []
         for pair in knn:
             if len(pair) < 2:
@@ -279,16 +316,26 @@ class Localizer:
         inlier_dst = dst[mask.ravel() == 1]
         pred = cv2.transform(inlier_src, M)
         residual = float(np.linalg.norm(pred - inlier_dst, axis=2).mean())
-        inlier_ratio = inliers / max(len(good), 1)
-        return M, inliers, inlier_ratio, residual, len(good)
+        return _FineMatch(
+            M=M,
+            n_inliers=inliers,
+            inlier_ratio=inliers / max(len(good), 1),
+            residual_px=residual,
+            n_matches=len(good),
+            backend=backend,
+        )
 
-    def _detect_describe(self, gray: np.ndarray):
-        sift = cv2.SIFT_create(nfeatures=4000)
-        kp, des = sift.detectAndCompute(gray, None)
-        if des is not None and len(kp) >= 8:
-            return kp, des, "sift"
+    @staticmethod
+    def _detect_describe(
+        gray: np.ndarray, mask: np.ndarray | None = None, force: str | None = None
+    ):
+        if force in (None, "sift"):
+            sift = cv2.SIFT_create(nfeatures=4000)
+            kp, des = sift.detectAndCompute(gray, mask)
+            if force == "sift" or (des is not None and len(kp) >= 8):
+                return kp, des, "sift"
         orb = cv2.ORB_create(nfeatures=4000)
-        kp, des = orb.detectAndCompute(gray, None)
+        kp, des = orb.detectAndCompute(gray, mask)
         return kp, des, "orb"
 
     @staticmethod
@@ -299,6 +346,66 @@ class Localizer:
             gray = bgr
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         return clahe.apply(gray)
+
+    @staticmethod
+    def _warp_to_nadir(
+        image: np.ndarray,
+        hfov_deg: float,
+        vfov_deg: float,
+        pitch_deg: float,
+        roll_deg: float,
+    ) -> tuple[np.ndarray, np.ndarray, bool]:
+        """Undo pitch/roll via planar homography so the frame looks nadir.
+
+        Camera convention: +Z optical axis, +X right, +Y down (OpenCV).
+        pitch > 0 looks forward, roll > 0 looks right. Flat ground assumed;
+        buildings/relief still violate the model (see README error budget).
+        """
+        if abs(pitch_deg) < 1e-3 and abs(roll_deg) < 1e-3:
+            h, w = image.shape[:2]
+            return image, np.full((h, w), 255, dtype=np.uint8), False
+
+        h, w = image.shape[:2]
+        fx = (w / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
+        fy = (h / 2.0) / math.tan(math.radians(vfov_deg) / 2.0)
+        K = np.array(
+            [[fx, 0.0, w / 2.0], [0.0, fy, h / 2.0], [0.0, 0.0, 1.0]], dtype=np.float64
+        )
+        # R_from_nadir: rotate nadir camera into the tilted attitude.
+        p = math.radians(pitch_deg)
+        r = math.radians(roll_deg)
+        # Pitch about +X (right): positive pitch tips optical axis forward (−Y in cam).
+        Rx = np.array(
+            [
+                [1.0, 0.0, 0.0],
+                [0.0, math.cos(p), -math.sin(p)],
+                [0.0, math.sin(p), math.cos(p)],
+            ],
+            dtype=np.float64,
+        )
+        # Roll about +Y (down in image ≈ forward on ground when looking down):
+        # positive roll tips optical axis to the right (+X).
+        Ry = np.array(
+            [
+                [math.cos(r), 0.0, math.sin(r)],
+                [0.0, 1.0, 0.0],
+                [-math.sin(r), 0.0, math.cos(r)],
+            ],
+            dtype=np.float64,
+        )
+        R_from_nadir = Ry @ Rx
+        R_to_nadir = R_from_nadir.T
+        H = K @ R_to_nadir @ np.linalg.inv(K)
+
+        warped = cv2.warpPerspective(
+            image, H, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT
+        )
+        mask = np.full((h, w), 255, dtype=np.uint8)
+        mask = cv2.warpPerspective(
+            mask, H, (w, h), flags=cv2.INTER_NEAREST, borderValue=0
+        )
+        mask = cv2.erode(mask, np.ones((9, 9), dtype=np.uint8))
+        return warped, mask, True
 
     @staticmethod
     def _rotate_image(
@@ -314,6 +421,34 @@ class Localizer:
             image, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT
         )
         return rotated, M
+
+    @staticmethod
+    def _rotated_valid_mask(shape: tuple[int, int], rot_m: np.ndarray | None) -> np.ndarray:
+        """255 where the rotated query has real pixels, 0 on reflected borders."""
+        h, w = shape
+        mask = np.full((h, w), 255, dtype=np.uint8)
+        if rot_m is None:
+            return mask
+        mask = cv2.warpAffine(
+            mask, rot_m, (w, h), flags=cv2.INTER_NEAREST, borderValue=0
+        )
+        # SIFT descriptors span ~16 px; keep them off the reflection seam.
+        return cv2.erode(mask, np.ones((9, 9), dtype=np.uint8))
+
+    @staticmethod
+    def _inscribed_factor(w: int, h: int, angle_deg: float) -> float:
+        """Largest k such that a centered (k·w × k·h) box fits in a w×h box rotated by angle."""
+        c = abs(math.cos(math.radians(angle_deg)))
+        s = abs(math.sin(math.radians(angle_deg)))
+        return min(1.0, w / (w * c + h * s), h / (w * s + h * c))
+
+    @staticmethod
+    def _resize(image: np.ndarray, scale: float, interpolation: int) -> np.ndarray:
+        if abs(scale - 1.0) < 1e-3:
+            return image
+        h, w = image.shape[:2]
+        size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+        return cv2.resize(image, size, interpolation=interpolation)
 
     @staticmethod
     def _downscale(image: np.ndarray, max_side: int) -> tuple[np.ndarray, float]:

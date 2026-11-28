@@ -1,13 +1,8 @@
 """Georeferencer: flight meta + image size → search plan on the map.
 
-How to implement fully
-----------------------
-1. Convert altitude + intrinsics → GSD (m/px) for the query image.
-2. Optionally shift the ground footprint center for non-zero pitch/roll
-   (ray–plane intersection with flat-Earth or DEM).
-3. Pick Web-Mercator tile zoom so map GSD ≈ query GSD.
-4. Build a search bbox from (lat, lon, search_radius_m).
-5. Pass yaw as a rotation prior for the localizer (optional warp).
+Computes GSD, Web-Mercator zoom, and the ground footprint center.
+With non-zero pitch/roll the optical axis no longer points at nadir: the
+search center is shifted by the flat-Earth ray–plane intersection.
 """
 
 from __future__ import annotations
@@ -17,7 +12,7 @@ from dataclasses import dataclass
 
 from app.models import LocalizationRequest
 
-# Equatorial meters per degree latitude (WGS84 approximation).
+# Mean meters per degree of latitude (WGS84); lon uses cos(lat) scaling.
 METERS_PER_DEG_LAT = 111_320.0
 
 
@@ -33,10 +28,16 @@ class SearchPlan:
     yaw_deg: float
     pitch_deg: float
     roll_deg: float
+    altitude_m: float
     image_width_px: int
     image_height_px: int
     hfov_deg: float
     vfov_deg: float
+    # INS aircraft position (before pitch/roll footprint shift).
+    aircraft_lat_deg: float
+    aircraft_lon_deg: float
+    footprint_offset_north_m: float
+    footprint_offset_east_m: float
 
 
 class Georeferencer:
@@ -51,21 +52,56 @@ class Georeferencer:
         gsd_m = self._gsd_m(meta.altitude_m, hfov_deg, width_px)
         zoom = self._suggest_zoom(meta.lat_deg, gsd_m)
 
-        # Skeleton: ignore pitch/roll shift; use INS lat/lon as search center.
-        # Full version: intersect camera ray with ground plane.
+        # Convention: pitch > 0 → look forward along yaw; roll > 0 → look right.
+        # Flat Earth: ground offset of the optical-axis intersection = h·tan(angle).
+        d_north_m, d_east_m = self.footprint_offset_m(
+            meta.altitude_m, meta.yaw_deg, meta.pitch_deg, meta.roll_deg
+        )
+        center_lat, center_lon = self.offset_latlon(
+            meta.lat_deg, meta.lon_deg, d_north_m, d_east_m
+        )
+
         return SearchPlan(
-            center_lat_deg=meta.lat_deg,
-            center_lon_deg=meta.lon_deg,
+            center_lat_deg=center_lat,
+            center_lon_deg=center_lon,
             search_radius_m=meta.search_radius_m,
             gsd_m=gsd_m,
             map_zoom=zoom,
             yaw_deg=meta.yaw_deg,
             pitch_deg=meta.pitch_deg,
             roll_deg=meta.roll_deg,
+            altitude_m=meta.altitude_m,
             image_width_px=width_px,
             image_height_px=height_px,
             hfov_deg=hfov_deg,
             vfov_deg=vfov_deg,
+            aircraft_lat_deg=meta.lat_deg,
+            aircraft_lon_deg=meta.lon_deg,
+            footprint_offset_north_m=d_north_m,
+            footprint_offset_east_m=d_east_m,
+        )
+
+    @staticmethod
+    def footprint_offset_m(
+        altitude_m: float, yaw_deg: float, pitch_deg: float, roll_deg: float
+    ) -> tuple[float, float]:
+        """Return (north_m, east_m) shift of frame-center vs aircraft nadir."""
+        yaw = math.radians(yaw_deg)
+        forward_m = altitude_m * math.tan(math.radians(pitch_deg))
+        right_m = altitude_m * math.tan(math.radians(roll_deg))
+        # yaw=0 → north; yaw=90° → east. Right = yaw + 90°.
+        d_north = forward_m * math.cos(yaw) + right_m * (-math.sin(yaw))
+        d_east = forward_m * math.sin(yaw) + right_m * math.cos(yaw)
+        return d_north, d_east
+
+    @staticmethod
+    def offset_latlon(
+        lat_deg: float, lon_deg: float, north_m: float, east_m: float
+    ) -> tuple[float, float]:
+        cos_lat = max(math.cos(math.radians(lat_deg)), 1e-6)
+        return (
+            lat_deg + north_m / METERS_PER_DEG_LAT,
+            lon_deg + east_m / (METERS_PER_DEG_LAT * cos_lat),
         )
 
     def _fov_deg(
@@ -119,3 +155,11 @@ class Georeferencer:
             plan.center_lat_deg + d_lat,
             plan.center_lon_deg + d_lon,
         )
+
+    @staticmethod
+    def camera_matrix(width_px: int, height_px: int, hfov_deg: float, vfov_deg: float) -> list[list[float]]:
+        """Pinhole K from FOV (principal point = image centre)."""
+        fx = (width_px / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
+        fy = (height_px / 2.0) / math.tan(math.radians(vfov_deg) / 2.0)
+        cx, cy = width_px / 2.0, height_px / 2.0
+        return [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]]

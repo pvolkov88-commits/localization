@@ -52,27 +52,36 @@ def main() -> None:
     print(f"map {map_raster.width}x{map_raster.height}")
 
     loc = Localizer()
-    query_rot, _ = loc._rotate_image(query_bgr, -plan.yaw_deg)
+    query_rot, rot_m = loc._rotate_image(query_bgr, -plan.yaw_deg)
+    valid_mask = loc._rotated_valid_mask(query_bgr.shape[:2], rot_m)
     cv2.imwrite(str(out / "01_query_rotated.jpg"), query_rot)
 
+    # Same as Localizer: bring query to the map's ground resolution.
     map_work, map_scale = loc._downscale(map_bgr, loc.max_map_side)
-    query_work, _ = loc._downscale(query_rot, min(loc.max_map_side, max(query_rot.shape[:2])))
+    map_gsd_work_m = map_raster.meters_per_pixel / map_scale
+    query_scale = plan.gsd_m / map_gsd_work_m
+    query_work = loc._resize(query_rot, query_scale, cv2.INTER_AREA)
+    mask_work = loc._resize(valid_mask, query_scale, cv2.INTER_NEAREST)
+    print(
+        f"map GSD={map_gsd_work_m:.3f} m/px, query_scale={query_scale:.3f}, "
+        f"query_work={query_work.shape[1]}x{query_work.shape[0]}"
+    )
     q_clahe = loc._preprocess(query_work)
     m_clahe = loc._preprocess(map_work)
     cv2.imwrite(str(out / "02_query_clahe.jpg"), q_clahe)
     cv2.imwrite(str(out / "02_map_clahe.jpg"), m_clahe)
 
-    coarse = loc._coarse_locate(query_work, map_work)
+    coarse = loc._coarse_locate(query_work, map_work, -plan.yaw_deg)
     if coarse is None:
         raise SystemExit("coarse matching failed")
-    cx, cy, cw, ch, coarse_score = coarse
-    print(f"coarse_score={coarse_score:.3f} ROI=({cx},{cy},{cw},{ch})")
+    ccx, ccy, coarse_score = coarse
+    print(f"coarse_score={coarse_score:.3f} center=({ccx:.0f},{ccy:.0f})")
 
-    if coarse_score >= 0.25:
-        pad = int(0.4 * max(cw, ch))
-        x0, y0 = max(0, cx - pad), max(0, cy - pad)
-        x1 = min(map_work.shape[1], cx + cw + pad)
-        y1 = min(map_work.shape[0], cy + ch + pad)
+    if coarse_score >= loc.coarse_roi_threshold:
+        half = int(0.9 * max(query_work.shape[:2]))
+        x0, y0 = max(0, int(ccx) - half), max(0, int(ccy) - half)
+        x1 = min(map_work.shape[1], int(ccx) + half)
+        y1 = min(map_work.shape[0], int(ccy) + half)
         roi = map_work[y0:y1, x0:x1]
     else:
         # Same as Localizer: weak coarse → fine over the whole map.
@@ -82,15 +91,22 @@ def main() -> None:
         print("coarse weak → fine on full map")
 
     map_vis = map_work.copy()
-    cv2.rectangle(map_vis, (cx, cy), (cx + cw, cy + ch), (0, 255, 0), 2)
+    qh, qw = query_work.shape[:2]
+    cv2.rectangle(
+        map_vis,
+        (int(ccx - qw / 2), int(ccy - qh / 2)),
+        (int(ccx + qw / 2), int(ccy + qh / 2)),
+        (0, 255, 0),
+        2,
+    )
     cv2.rectangle(map_vis, (x0, y0), (x1, y1), (0, 165, 255), 2)
     cv2.imwrite(str(out / "03_coarse_roi.jpg"), map_vis)
     cv2.imwrite(str(out / "03_roi.jpg"), roi)
 
     q_f = loc._preprocess(query_work)
     r_f = loc._preprocess(roi)
-    kp_q, des_q, backend = loc._detect_describe(q_f)
-    kp_r, des_r, _ = loc._detect_describe(r_f)
+    kp_q, des_q, backend = loc._detect_describe(q_f, mask_work)
+    kp_r, des_r, _ = loc._detect_describe(r_f, None, force=backend)
     print(f"backend={backend} kp_q={len(kp_q)} kp_r={len(kp_r)}")
 
     matcher = cv2.BFMatcher(cv2.NORM_L2 if backend == "sift" else cv2.NORM_HAMMING)

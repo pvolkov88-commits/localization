@@ -63,6 +63,10 @@ class LocalizationPipeline:
             "vfov_deg": round(plan.vfov_deg, 3),
             "map_source": map_raster.source,
             "map_size_px": [map_raster.width, map_raster.height],
+            "aircraft_lat_deg": plan.aircraft_lat_deg,
+            "aircraft_lon_deg": plan.aircraft_lon_deg,
+            "search_center_lat_deg": plan.center_lat_deg,
+            "search_center_lon_deg": plan.center_lon_deg,
             **result.diagnostics,
         }
 
@@ -70,6 +74,7 @@ class LocalizationPipeline:
             crs_epsg=4326,
             lat_deg=result.lat_deg,
             lon_deg=result.lon_deg,
+            # Deltas vs INS aircraft position (not the pitch-shifted search center).
             delta_lat_deg=result.lat_deg - meta.lat_deg,
             delta_lon_deg=result.lon_deg - meta.lon_deg,
             confidence=result.confidence,

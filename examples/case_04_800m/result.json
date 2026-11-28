@@ -1,11 +1,11 @@
 {
   "crs_epsg": 4326,
-  "lat_deg": 55.839468218397926,
-  "lon_deg": 37.639991760253906,
-  "delta_lat_deg": 0.01512836692019448,
-  "delta_lon_deg": -0.023630108653811988,
-  "confidence": 0.8118478918650064,
-  "processing_time_ms": 1409.73,
+  "lat_deg": 55.82200243325302,
+  "lon_deg": 37.63999938964844,
+  "delta_lat_deg": -0.002337418224712451,
+  "delta_lon_deg": -0.023622479259280738,
+  "confidence": 0.9643387198139882,
+  "processing_time_ms": 1303.66,
   "diagnostics": {
     "gsd_m": 1.4433756729740643,
     "map_zoom": 16,
@@ -19,29 +19,28 @@
       3840
     ],
     "method": "coarse_plus_features",
-    "coarse_score": 0.20944614708423615,
-    "n_inliers": 79,
-    "n_matches": 83,
-    "inlier_ratio": 0.9518072289156626,
-    "residual_px": 0.6233402490615845,
-    "affine_scale": 1.189500868178241,
+    "search_area": "coarse_roi",
+    "coarse_score": 0.9416295289993286,
+    "n_inliers": 282,
+    "n_matches": 290,
+    "inlier_ratio": 0.9724137931034482,
+    "residual_px": 0.6284529566764832,
+    "residual_m": 1.2648762732125542,
+    "affine_scale": 0.9998968251750233,
+    "residual_rotation_deg": 0.007206101772100338,
+    "gsd_measured_m": 1.4432267529416296,
+    "altitude_from_scale_m": 799.9174601400186,
     "map_scale": 0.6666666666666666,
     "feature_backend": "sift",
-    "map_pixel_x": 806.77392578125,
-    "map_pixel_y": 672.1912841796875,
-    "yaw_applied_deg": -5.0,
-    "rotation_matrix": [
-      [
-        0.9961946980917455,
-        -0.08715574274765817,
-        29.107534289892037
-      ],
-      [
-        0.08715574274765817,
-        0.9961946980917455,
-        -26.672141068609186
-      ]
-    ]
+    "map_pixel_x": 807.1069946289062,
+    "map_pixel_y": 2121.596435546875,
+    "map_gsd_m": 1.3417883388882847,
+    "query_scale_to_map": 0.7171402677762366,
+    "query_work_size_px": [
+      459,
+      459
+    ],
+    "yaw_applied_deg": -5.0
   },
-  "error_vs_expected_m": 0.4
+  "error_vs_expected_m": 0.27
 }
