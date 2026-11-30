@@ -5,7 +5,7 @@
   "delta_lat_deg": 0.038897436105258976,
   "delta_lon_deg": 0.04481317184563949,
   "confidence": 0.9578116189688445,
-  "processing_time_ms": 203.25,
+  "processing_time_ms": 255.17,
   "diagnostics": {
     "gsd_m": 1.3128891341432056,
     "map_zoom": 14,

@@ -461,31 +461,48 @@ JSON-ответ  (или 422, если совпадение ненадёжно)
 
 ## c) Предлагаемые доработки
 
+Связь с ограничениями из раздела **b)** — что именно чинит каждая доработка:
+
+| Доработка | Какие слабые места закрывает |
+|---|---|
+| 1. SuperPoint / LightGlue | **b.1** сезон/освещение, **b.2** бедная текстура |
+| 2. UAV↔спутник embedding | **b.1** доменный сдвиг, **b.3** устаревшая карта |
+| 3. Place recognition + zoom | **b.5** повторы, **b.6** большой радиус / низкий zoom |
+| 4. DEM / ray casting | **b.4** pitch/roll и рельеф (плоская земля) |
+| 5. Сезонные / Wayback слои | **b.1** сезон, **b.3** устаревшая подложка |
+| 6. Fusion с INS (EKF) | **b.5** ложный fix, **b.8** ошибка углов в meta |
+| 7. Ковариация вместо scalar | **b.8** невидимый bias от углов, **b.5** ambiguity |
+| 8. Thermal / cross-modal | **b.7** другая модальность |
+
 1. **Нейросетевые сопоставители** — SuperPoint + LightGlue / SuperGlue вместо
-   SIFT (закрывает п. 1, 2). Демо уже есть в `notebooks/superpoint_demo.ipynb`.
-   [LightGlue](https://github.com/cvg/LightGlue), [SuperGlue](https://github.com/magicleap/SuperGluePretrainedNetwork)
-2. **Сети UAV↔спутник** — DenseUAV, University-1652, metric learning
-   (п. 1, 3). [DenseUAV](https://github.com/Dmmm1997/DenseUAV),
+   SIFT: устойчивее к освещению и слабой текстуре (**b.1**, **b.2**).
+   Демо: `notebooks/superpoint_demo.ipynb`.
+   [LightGlue](https://github.com/cvg/LightGlue),
+   [SuperGlue](https://github.com/magicleap/SuperGluePretrainedNetwork)
+2. **Сети UAV↔спутник** — DenseUAV, University-1652, metric learning: общий
+   embedding кадра и карты снижает зависимость от совпадения пикселей
+   (**b.1**, **b.3**).
+   [DenseUAV](https://github.com/Dmmm1997/DenseUAV),
    [University-1652](https://github.com/layumi/University1652-Baseline)
-3. **Place recognition + coarse-to-fine** — NetVLAD / AnyLoc для грубого поиска
-   на 5 км, затем догрузка высокого zoom только вокруг кандидатов (п. 5, 6).
-   Датасет, близкий к задаче: [UAV-VisLoc](https://github.com/IntelliSensing/UAV-VisLoc)
-4. **DEM / ray casting** — отказ от плоской земли (п. 4).
-5. **Сезонные / разновременные слои карты** — несколько подложек, например
-   архив [Esri Wayback](https://livingatlas.arcgis.com/wayback/), или domain
-   randomization при обучении (п. 1, 3).
-6. **Fusion с INS** — visual fix как измерение в EKF (10 Гц INS + 1 Гц камера).
-   Измерение относится к моменту съёмки, а не ответа (delayed update), плюс
-   отбраковка по расстоянию Махаланобиса (п. 5, 8).
-7. **Ковариация вместо скаляра confidence** — фильтру нужна матрица ошибок
-   позиции: σ² = (σ_px·GSD)² + (h·σ_θ)² — второй член из ковариации углов INS,
-   а не из картинки. Monte Carlo уже подтверждает это разложение (п. 8).
-   Плюс ambiguity-тест на «похожие, но не одинаковые» места (п. 5).
-8. **Тепловизионный пайплайн** — признаки по границам или cross-modal RGB↔LWIR
-   как отдельная реализация Localizer (п. 7).
-9. **SIL в AirSim** — сценарии pitch/roll, шум IMU, motion blur, рассинхрон
-   камеры; карта — ортомозаика той же сцены (п. 4, 8). CARLA для надирной
-   задачи БПЛА не подходит, Flightmare — альтернатива.
+3. **Place recognition + coarse-to-fine** — NetVLAD / AnyLoc сначала сужает
+   район на 5 км, затем догрузка высокого zoom только вокруг кандидатов:
+   меньше ложных пиков и не нужно ронять GSD всей карты (**b.5**, **b.6**).
+   Датасет: [UAV-VisLoc](https://github.com/IntelliSensing/UAV-VisLoc)
+4. **DEM / ray casting** — отказ от плоской земли при выпрямлении pitch/roll
+   и проекции footprint (**b.4**).
+5. **Сезонные / разновременные слои карты** — несколько подложек
+   ([Esri Wayback](https://livingatlas.arcgis.com/wayback/)) или domain
+   randomization при обучении: сезон и стройка перестают быть одним
+   «чужим» снимком (**b.1**, **b.3**).
+6. **Fusion с INS** — visual fix как измерение в EKF (10 Гц INS + 1 Гц камера),
+   delayed update на момент съёмки и отбраковка по Махаланобису: ложный
+   матч и сдвиг от кривых углов не принимаются слепо (**b.5**, **b.8**).
+7. **Ковариация вместо скаляра confidence** — фильтру нужна матрица
+   σ² ≈ (σ_px·GSD)² + (h·σ_θ)²: второй член из ковариации углов INS (его
+   scalar confidence не видит). Monte Carlo уже показывает это разложение
+   (**b.8**). Усиленный ambiguity-тест на «похожие кварталы» (**b.5**).
+8. **Тепловизионный / cross-modal пайплайн** — признаки по границам или
+   RGB↔LWIR как отдельный Localizer, когда карта RGB бесполезна (**b.7**).
 
 ## d) Примеры работы
 

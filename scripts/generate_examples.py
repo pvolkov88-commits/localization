@@ -27,7 +27,7 @@ from app.localizer import Localizer  # noqa: E402
 from app.map_fetcher import MapFetcher  # noqa: E402
 from app.models import LocalizationRequest  # noqa: E402
 from app.pipeline import LocalizationPipeline  # noqa: E402
-from app.visualize import make_visualization  # noqa: E402
+from app.visualize import make_map_view, make_visualization  # noqa: E402
 
 
 @dataclass
@@ -144,6 +144,20 @@ CASES = [
         query_wayback_release=10,
         query_date="2014-02-20",
         expect_success=False,
+    ),
+    # CERN Building 892, Prévessin-Moëns (Google Maps place marker).
+    CaseSpec(
+        name="case_07_cern_b892",
+        true_lat=46.2605219,
+        true_lon=6.0596398,
+        altitude_m=200,
+        prior_error_m=800,
+        prior_error_bearing_deg=45,
+        yaw_deg=25,
+        query_size=640,
+        hfov_deg=60,
+        search_radius_m=1500,
+        noise_sigma=4,
     ),
 ]
 
@@ -305,15 +319,16 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
             f"t={response.processing_time_ms:.0f} ms"
         )
         try:
-            vis = make_visualization(
+            _write_viz(
+                out_dir,
                 query,
                 run.map_raster,
                 prior_lat,
                 prior_lon,
                 response.lat_deg,
                 response.lon_deg,
+                case,
             )
-            cv2.imwrite(str(out_dir / "visualization.png"), vis)
         except Exception as viz_exc:  # noqa: BLE001
             print(f"[WARN] {case.name}: visualization failed: {viz_exc}")
 
@@ -331,10 +346,7 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
             encoding="utf-8",
         )
         try:
-            vis = make_visualization(
-                query, search_map, prior_lat, prior_lon, None, None
-            )
-            cv2.imwrite(str(out_dir / "visualization.png"), vis)
+            _write_viz(out_dir, query, search_map, prior_lat, prior_lon, None, None, case)
         except Exception as viz_exc:  # noqa: BLE001
             print(f"[WARN] {case.name}: visualization failed: {viz_exc}")
         if case.expect_success:
@@ -344,6 +356,33 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
             ok = True
 
     return {"name": case.name, "ok": ok, "error": error, "response": response}
+
+
+def _write_viz(
+    out_dir: Path,
+    query: np.ndarray,
+    map_raster,
+    prior_lat: float,
+    prior_lon: float,
+    result_lat: float | None,
+    result_lon: float | None,
+    case: CaseSpec,
+) -> None:
+    """Save side-by-side report image and map-only view for the demo UI."""
+    fp = {
+        "yaw_deg": case.yaw_deg,
+        "altitude_m": case.altitude_m,
+        "hfov_deg": case.hfov_deg,
+        "aspect_h_over_w": query.shape[0] / max(query.shape[1], 1),
+    }
+    vis = make_visualization(
+        query, map_raster, prior_lat, prior_lon, result_lat, result_lon, **fp
+    )
+    cv2.imwrite(str(out_dir / "visualization.png"), vis)
+    map_only = make_map_view(
+        map_raster, prior_lat, prior_lon, result_lat, result_lon, **fp
+    )
+    cv2.imwrite(str(out_dir / "map_view.png"), map_only)
 
 
 def main() -> int:

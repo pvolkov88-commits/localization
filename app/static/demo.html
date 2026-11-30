@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UAV Visual Localization — demo</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e7ecf3;
+      --muted: #8b9bb4;
+      --accent: #3d8bfd;
+      --ok: #3dd68c;
+      --bad: #f07178;
+      --border: #2a3548;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.45 system-ui, Segoe UI, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 8px; }
+    p.lead { color: var(--muted); margin: 0 0 20px; }
+    .cases {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    button.case {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font: inherit;
+    }
+    button.case:hover { border-color: var(--accent); }
+    button.case.active { background: #24344f; border-color: var(--accent); }
+    button.case.fail { opacity: 0.85; }
+    button.case.fail::after { content: " · 422"; color: var(--bad); font-size: 0.85em; }
+    .row {
+      display: grid;
+      grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 800px) { .row { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      font-size: 0.95rem;
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .images {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: sticky;
+      top: 12px;
+    }
+    .image-block h3 {
+      margin: 0 0 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .image-block h3 .hint {
+      font-weight: 400;
+      font-size: 0.75rem;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .image-frame {
+      background: #000;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      min-height: 180px;
+      height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    .image-frame:active { cursor: grabbing; }
+    .image-frame .placeholder {
+      color: var(--muted);
+      font-size: 0.9rem;
+      padding: 24px;
+      text-align: center;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .image-frame img.zoom-target {
+      max-width: none;
+      max-height: none;
+      width: auto;
+      height: auto;
+      display: block;
+      transform-origin: 0 0;
+      pointer-events: none;
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--text);
+      margin: 12px 0 4px;
+      font-weight: 600;
+    }
+    label .req { color: var(--bad); font-weight: 600; }
+    .field-help {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 400;
+      margin: 0 0 6px;
+      line-height: 1.35;
+    }
+    .field-group {
+      border-top: 1px solid var(--border);
+      margin-top: 14px;
+      padding-top: 4px;
+    }
+    .field-group:first-child { border-top: none; margin-top: 0; }
+    .field-group h3 {
+      margin: 10px 0 4px;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    input[type="number"], input[type="file"] {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+    input[type="number"]:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+      align-items: center;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.5; cursor: wait; }
+    .hint { color: var(--muted); font-size: 0.85rem; }
+    pre {
+      margin: 12px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: 12px/1.4 ui-monospace, Consolas, monospace;
+      max-height: 280px;
+      overflow: auto;
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+    }
+    .status { margin-top: 8px; font-weight: 600; }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--bad); }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>UAV Visual Localization</h1>
+    <p class="lead">
+      Кейс, meta.json или ручной ввод координат ниже.
+      Справа: <strong>query</strong> / <strong>map view</strong>
+      (колёсико — zoom, ЛКМ — pan, двойной клик — сброс).
+      Swagger: <a href="/docs">/docs</a>.
+    </p>
+
+    <div class="cases" id="cases"></div>
+
+    <div class="row">
+      <div class="card">
+        <h2>Запрос</h2>
+        <div class="hint" id="loaded">Можно править поля вручную</div>
+
+        <label>query.jpg <span class="req">*</span></label>
+        <span class="field-help">Кадр с БПЛА (надир). Не visualization / map_view.</span>
+        <input type="file" id="imageFile" accept="image/jpeg,image/png,.jpg,.jpeg,.png" />
+
+        <label>meta.json</label>
+        <span class="field-help">Опционально: подставит числа в поля ниже. Потом их всё равно можно править руками.</span>
+        <input type="file" id="metaFile" accept=".json,application/json" />
+
+        <div id="fields"></div>
+
+        <div class="actions">
+          <button class="primary" id="run" disabled>Localize</button>
+          <span class="hint" id="busy"></span>
+        </div>
+
+        <div class="status" id="status"></div>
+        <pre id="out">Введи координаты / загрузи query, затем Localize.</pre>
+      </div>
+
+      <div class="card images">
+        <h2>Картинки</h2>
+
+        <div class="image-block">
+          <h3>1. query.jpg <span class="hint">scroll = zoom</span></h3>
+          <div class="image-frame" id="previewFrame" data-zoom="preview">
+            <span class="placeholder" id="previewPh">Выбери кейс или файл</span>
+            <img id="preview" class="zoom-target" alt="query" hidden />
+          </div>
+        </div>
+
+        <div class="image-block">
+          <h3>2. map view <span class="hint">scroll = zoom</span></h3>
+          <div class="image-frame" id="vizFrame" data-zoom="viz">
+            <span class="placeholder" id="vizPh">Выбери кейс или нажми Localize</span>
+            <img id="viz" class="zoom-target" alt="map view" hidden />
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Prefill: Большое колесо обозрения (prior ~600 м от GT 55.77010, 37.75074).
+    const DEFAULT_META = {
+      lat_deg: 55.773195,
+      lon_deg: 37.758591,
+      altitude_m: 200,
+      yaw_deg: 20,
+      pitch_deg: 0,
+      roll_deg: 0,
+      hfov_deg: 60,
+      focal_mm: "",
+      sensor_w_mm: "",
+      sensor_h_mm: "",
+      search_radius_m: 1200,
+    };
+
+    const FIELD_GROUPS = [
+      {
+        title: "Координаты prior (INS / GNSS)",
+        fields: [
+          {
+            key: "lat_deg",
+            label: "lat_deg — широта",
+            required: true,
+            help: "Начальное приближение широты WGS84, градусы (−85…85). Это prior от навигации, не GT. Сервис ищет кадр вокруг этой точки.",
+          },
+          {
+            key: "lon_deg",
+            label: "lon_deg — долгота",
+            required: true,
+            help: "Начальное приближение долготы WGS84, градусы (−180…180). Вместе с lat задаёт центр поиска на карте.",
+          },
+        ],
+      },
+      {
+        title: "Полёт и ориентация камеры",
+        fields: [
+          {
+            key: "altitude_m",
+            label: "altitude_m — высота, м",
+            required: true,
+            help: "Высота БПЛА над землёй (100…800 м по ТЗ). Нужна для GSD (м/пиксель) и размера footprint: ширина ≈ 2·h·tan(HFOV/2).",
+          },
+          {
+            key: "yaw_deg",
+            label: "yaw_deg — курс / рысканье",
+            required: true,
+            help: "Угол вокруг вертикали, градусы. 0° = верх кадра на север, 90° = на восток. Кадр перед матчингом «выравнивается» на −yaw.",
+          },
+          {
+            key: "pitch_deg",
+            label: "pitch_deg — тангаж",
+            required: true,
+            help: "Наклон носа. 0° ≈ надир (камера вниз). Ненулевой pitch сдвигает центр footprint и слегка искажает кадр (гомография).",
+          },
+          {
+            key: "roll_deg",
+            label: "roll_deg — крен",
+            required: true,
+            help: "Наклон крыла, градусы. 0° = горизонт ровный. Вместе с pitch участвует в warp к надиру перед сопоставлением с картой.",
+          },
+        ],
+      },
+      {
+        title: "Камера (нужен HFOV или focal+sensor)",
+        fields: [
+          {
+            key: "hfov_deg",
+            label: "hfov_deg — гориз. угол обзора",
+            required: false,
+            help: "Горизонтальный FOV в градусах (проще для демо). Если задан — focal/sensor можно оставить пустыми. VFOV берётся из соотношения сторон кадра.",
+          },
+          {
+            key: "focal_mm",
+            label: "focal_mm — фокус, мм",
+            required: false,
+            help: "Фокусное расстояние объектива. Альтернатива hfov: нужны все три — focal_mm + sensor_w_mm + sensor_h_mm. HFOV = 2·atan(sensor_w/(2·focal)).",
+          },
+          {
+            key: "sensor_w_mm",
+            label: "sensor_w_mm — ширина сенсора, мм",
+            required: false,
+            help: "Физическая ширина матрицы. Вместе с focal задаёт горизонтальный угол обзора.",
+          },
+          {
+            key: "sensor_h_mm",
+            label: "sensor_h_mm — высота сенсора, мм",
+            required: false,
+            help: "Физическая высота матрицы. Вместе с focal задаёт вертикальный угол обзора.",
+          },
+        ],
+      },
+      {
+        title: "Поиск на карте",
+        fields: [
+          {
+            key: "search_radius_m",
+            label: "search_radius_m — радиус поиска, м",
+            required: true,
+            help: "Насколько далеко от prior тянуть тайлы карты. Должен покрывать ошибку INS (если prior ошибается на 600 м — ставь ≥ 900–1200). Больше радиус → больше карта / дольше / ниже zoom.",
+          },
+        ],
+      },
+    ];
+
+    const state = {
+      caseName: null,
+      imageBlob: null,
+      imageName: "query.jpg",
+      meta: { ...DEFAULT_META },
+    };
+
+    const fieldsEl = document.getElementById("fields");
+    const preview = document.getElementById("preview");
+    const previewPh = document.getElementById("previewPh");
+    const viz = document.getElementById("viz");
+    const vizPh = document.getElementById("vizPh");
+    const out = document.getElementById("out");
+    const statusEl = document.getElementById("status");
+    const loaded = document.getElementById("loaded");
+    const runBtn = document.getElementById("run");
+    const metaFileInput = document.getElementById("metaFile");
+    const imageFileInput = document.getElementById("imageFile");
+
+    const zooms = {
+      preview: { scale: 1, x: 0, y: 0, fitted: false },
+      viz: { scale: 1, x: 0, y: 0, fitted: false },
+    };
+
+    function applyZoom(key) {
+      const img = key === "preview" ? preview : viz;
+      const z = zooms[key];
+      img.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.scale})`;
+    }
+
+    function fitImage(key) {
+      const img = key === "preview" ? preview : viz;
+      const frame = key === "preview"
+        ? document.getElementById("previewFrame")
+        : document.getElementById("vizFrame");
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      const fw = frame.clientWidth;
+      const fh = frame.clientHeight;
+      const scale = Math.min(fw / img.naturalWidth, fh / img.naturalHeight, 1) || 1;
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+      zooms[key] = {
+        scale,
+        x: (fw - w) / 2,
+        y: (fh - h) / 2,
+        fitted: true,
+      };
+      applyZoom(key);
+    }
+
+    function enableZoom(frame, key) {
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+
+      frame.addEventListener("wheel", (e) => {
+        const img = key === "preview" ? preview : viz;
+        if (img.hidden) return;
+        e.preventDefault();
+        const z = zooms[key];
+        const rect = frame.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        const next = Math.min(12, Math.max(0.2, z.scale * factor));
+        const ratio = next / z.scale;
+        z.x = mx - (mx - z.x) * ratio;
+        z.y = my - (my - z.y) * ratio;
+        z.scale = next;
+        applyZoom(key);
+      }, { passive: false });
+
+      frame.addEventListener("pointerdown", (e) => {
+        const img = key === "preview" ? preview : viz;
+        if (img.hidden || e.button !== 0) return;
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        frame.setPointerCapture(e.pointerId);
+      });
+      frame.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const z = zooms[key];
+        z.x += e.clientX - lastX;
+        z.y += e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        applyZoom(key);
+      });
+      frame.addEventListener("pointerup", () => { dragging = false; });
+      frame.addEventListener("pointercancel", () => { dragging = false; });
+      frame.addEventListener("dblclick", () => {
+        const img = key === "preview" ? preview : viz;
+        if (img.hidden) return;
+        fitImage(key);
+      });
+    }
+
+    enableZoom(document.getElementById("previewFrame"), "preview");
+    enableZoom(document.getElementById("vizFrame"), "viz");
+
+    function showImg(img, ph, url, zoomKey) {
+      img.onload = () => {
+        img.hidden = false;
+        ph.hidden = true;
+        fitImage(zoomKey);
+      };
+      img.onerror = () => {
+        img.hidden = true;
+        ph.hidden = false;
+        ph.textContent = "Не удалось загрузить картинку";
+      };
+      img.src = url;
+    }
+
+    function showMapBase64(b64) {
+      if (!b64) return false;
+      showImg(viz, vizPh, "data:image/png;base64," + b64, "viz");
+      return true;
+    }
+
+    function hideImg(img, ph, message) {
+      img.hidden = true;
+      img.removeAttribute("src");
+      ph.hidden = false;
+      ph.textContent = message;
+    }
+
+    function renderFields(meta) {
+      fieldsEl.innerHTML = "";
+      for (const group of FIELD_GROUPS) {
+        const box = document.createElement("div");
+        box.className = "field-group";
+        const h = document.createElement("h3");
+        h.textContent = group.title;
+        box.appendChild(h);
+        for (const f of group.fields) {
+          const label = document.createElement("label");
+          label.htmlFor = "f_" + f.key;
+          label.innerHTML = f.label + (f.required ? ' <span class="req">*</span>' : "");
+          const help = document.createElement("span");
+          help.className = "field-help";
+          help.textContent = f.help;
+          const input = document.createElement("input");
+          input.type = "number";
+          input.step = "any";
+          input.id = "f_" + f.key;
+          input.name = f.key;
+          input.dataset.key = f.key;
+          const val = meta[f.key];
+          input.value = (val === undefined || val === null) ? "" : val;
+          input.addEventListener("input", syncRunEnabled);
+          box.appendChild(label);
+          box.appendChild(help);
+          box.appendChild(input);
+        }
+        fieldsEl.appendChild(box);
+      }
+      syncRunEnabled();
+    }
+
+    function readFields() {
+      const data = {};
+      fieldsEl.querySelectorAll("input[data-key]").forEach((el) => {
+        if (el.value !== "") data[el.dataset.key] = el.value;
+      });
+      return data;
+    }
+
+    function syncRunEnabled() {
+      const d = readFields();
+      const hasPos = d.lat_deg != null && d.lon_deg != null && d.altitude_m != null;
+      const hasAtt = d.yaw_deg != null && d.pitch_deg != null && d.roll_deg != null;
+      const hasCam = d.hfov_deg != null ||
+        (d.focal_mm != null && d.sensor_w_mm != null && d.sensor_h_mm != null);
+      const hasR = d.search_radius_m != null;
+      runBtn.disabled = !(state.imageBlob && hasPos && hasAtt && hasCam && hasR);
+    }
+
+    function stripMapFromOut(body) {
+      if (!body || typeof body !== "object") return body;
+      const copy = { ...body };
+      if (copy.map_view_base64) {
+        copy.map_view_base64 = `[png base64, ${copy.map_view_base64.length} chars]`;
+      }
+      return copy;
+    }
+
+    async function loadCase(name) {
+      statusEl.textContent = "";
+      statusEl.className = "status";
+      out.textContent = "Загрузка " + name + "…";
+      metaFileInput.value = "";
+      imageFileInput.value = "";
+
+      const [metaRes, imgRes, mapRes] = await Promise.all([
+        fetch(`/examples/${name}/meta.json`),
+        fetch(`/examples/${name}/query.jpg`),
+        fetch(`/examples/${name}/map_view.png`),
+      ]);
+      if (!metaRes.ok || !imgRes.ok) {
+        out.textContent = "Не удалось загрузить кейс " + name;
+        return;
+      }
+
+      const meta = await metaRes.json();
+      const blob = await imgRes.blob();
+      state.caseName = name;
+      state.meta = meta;
+      state.imageBlob = blob;
+      state.imageName = "query.jpg";
+      renderFields(meta);
+
+      showImg(preview, previewPh, URL.createObjectURL(blob), "preview");
+      if (mapRes.ok) {
+        showImg(viz, vizPh, `/examples/${name}/map_view.png?t=${Date.now()}`, "viz");
+      } else {
+        showImg(viz, vizPh, `/examples/${name}/visualization.png?t=${Date.now()}`, "viz");
+      }
+
+      loaded.textContent = `Загружено: ${name} — поля можно править руками`;
+      out.textContent = JSON.stringify(meta, null, 2);
+      syncRunEnabled();
+
+      document.querySelectorAll("button.case").forEach((b) => {
+        b.classList.toggle("active", b.dataset.case === name);
+      });
+    }
+
+    async function localize() {
+      if (!state.imageBlob) return;
+      runBtn.disabled = true;
+      document.getElementById("busy").textContent = "Ждём /localize…";
+      statusEl.textContent = "";
+      statusEl.className = "status";
+
+      const fd = new FormData();
+      fd.append("image", state.imageBlob, state.imageName);
+      fd.append("include_map_view", "true");
+      const data = readFields();
+      for (const [k, v] of Object.entries(data)) fd.append(k, v);
+
+      try {
+        const res = await fetch("/localize", { method: "POST", body: fd });
+        const body = await res.json();
+        statusEl.textContent = res.status === 200
+          ? `HTTP ${res.status} — OK`
+          : `HTTP ${res.status}`;
+        statusEl.className = "status " + (res.status === 200 ? "ok" : "err");
+        out.textContent = JSON.stringify(stripMapFromOut(body), null, 2);
+
+        if (!showMapBase64(body.map_view_base64) && state.caseName) {
+          showImg(
+            viz,
+            vizPh,
+            `/examples/${state.caseName}/map_view.png?t=${Date.now()}`,
+            "viz"
+          );
+        } else if (!body.map_view_base64) {
+          hideImg(viz, vizPh, "map view недоступен для этого ответа");
+        }
+      } catch (err) {
+        statusEl.textContent = "Ошибка сети";
+        statusEl.className = "status err";
+        out.textContent = String(err);
+      } finally {
+        runBtn.disabled = false;
+        document.getElementById("busy").textContent = "";
+      }
+    }
+
+    metaFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith(".json")) {
+        statusEl.textContent = "В это поле нужен meta.json";
+        statusEl.className = "status err";
+        return;
+      }
+      const meta = JSON.parse(await file.text());
+      state.caseName = null;
+      state.meta = { ...DEFAULT_META, ...meta };
+      renderFields(state.meta);
+      loaded.textContent = `meta из файла: ${file.name} — можно править поля`;
+      document.querySelectorAll("button.case").forEach((b) => b.classList.remove("active"));
+      hideImg(viz, vizPh, "После Localize появится map view");
+      out.textContent = JSON.stringify(state.meta, null, 2);
+    });
+
+    imageFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (lower.includes("visualization") || (lower.endsWith(".png") && lower.includes("visual"))) {
+        statusEl.textContent =
+          "Это поле только для query.jpg. map view строится после Localize.";
+        statusEl.className = "status err";
+        imageFileInput.value = "";
+        return;
+      }
+      state.caseName = null;
+      state.imageBlob = file;
+      state.imageName = file.name;
+      document.querySelectorAll("button.case").forEach((b) => b.classList.remove("active"));
+      showImg(preview, previewPh, URL.createObjectURL(file), "preview");
+      hideImg(viz, vizPh, "После Localize появится map view");
+      loaded.textContent = `query из файла: ${file.name}`;
+      syncRunEnabled();
+    });
+
+    runBtn.addEventListener("click", localize);
+
+    renderFields(DEFAULT_META);
+
+    (async () => {
+      const res = await fetch("/examples");
+      const cases = await res.json();
+      const box = document.getElementById("cases");
+      for (const c of cases) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "case" + (c.expect_success === false ? " fail" : "");
+        b.dataset.case = c.name;
+        b.textContent = c.name;
+        b.title = c.expect_success === false ? "Ожидается 422" : "Ожидается 200";
+        b.addEventListener("click", () => loadCase(c.name));
+        box.appendChild(b);
+      }
+    })();
+  </script>
+</body>
+</html>

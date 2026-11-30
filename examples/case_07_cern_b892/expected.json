@@ -1,0 +1,10 @@
+{
+  "lat_deg": 46.2605219,
+  "lon_deg": 6.0596398,
+  "prior_error_m": 799.1,
+  "query_source_zoom": 19,
+  "query_source": "esri-world-imagery",
+  "query_capture_date": "current World Imagery",
+  "query_gsd_m": 0.3608,
+  "expect_success": true
+}

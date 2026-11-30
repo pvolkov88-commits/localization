@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from app.exceptions import LocalizationNotConverged
 from app.georeferencer import Georeferencer
 from app.localizer import Localizer
 from app.map_fetcher import MapFetcher, MapRaster
@@ -54,7 +55,18 @@ class LocalizationPipeline:
 
         plan = self.georeferencer.plan(meta, (w, h))
         map_raster = self.map_fetcher.fetch(plan)
-        result = self.localizer.localize(query_bgr, map_raster, plan)
+        try:
+            result = self.localizer.localize(query_bgr, map_raster, plan)
+        except LocalizationNotConverged as exc:
+            raise LocalizationNotConverged(
+                str(exc),
+                viz_ctx={
+                    "query_bgr": query_bgr,
+                    "map_raster": map_raster,
+                    "meta": meta,
+                    "plan": plan,
+                },
+            ) from exc
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         diagnostics = {

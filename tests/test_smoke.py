@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 
 import cv2
@@ -49,6 +50,37 @@ def test_health(client: TestClient) -> None:
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
+
+
+def test_localize_from_meta_json(client: TestClient, tiny_jpeg: bytes) -> None:
+    """Swagger-style flow: image + meta.json file, no per-field Form values."""
+    old_fetcher = pipeline.map_fetcher
+    old_localizer = pipeline.localizer
+    pipeline.map_fetcher = MapFetcher(use_stub=True)
+    pipeline.localizer = Localizer(echo_prior=True)
+    meta = {
+        "lat_deg": 55.75,
+        "lon_deg": 37.62,
+        "altitude_m": 300,
+        "yaw_deg": 0,
+        "pitch_deg": 0,
+        "roll_deg": 0,
+        "hfov_deg": 60,
+        "search_radius_m": 500,
+    }
+    try:
+        r = client.post(
+            "/localize",
+            files={
+                "image": ("query.jpg", tiny_jpeg, "image/jpeg"),
+                "meta": ("meta.json", json.dumps(meta).encode(), "application/json"),
+            },
+        )
+        assert r.status_code == 200
+        assert r.json()["lat_deg"] == pytest.approx(55.75)
+    finally:
+        pipeline.map_fetcher = old_fetcher
+        pipeline.localizer = old_localizer
 
 
 def test_localize_missing_camera_400(client: TestClient, tiny_jpeg: bytes) -> None:

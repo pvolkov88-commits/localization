@@ -62,6 +62,8 @@ class LocalizationResponse(BaseModel):
     confidence: float = Field(..., ge=0.0, le=1.0)
     processing_time_ms: float
     diagnostics: dict[str, Any] = Field(default_factory=dict)
+    # Optional PNG (base64) when the client asks for include_map_view=true.
+    map_view_base64: str | None = None
 
 
 class HealthResponse(BaseModel):
