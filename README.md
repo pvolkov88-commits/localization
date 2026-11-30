@@ -67,8 +67,12 @@ uvicorn app.main:app --port 8000
 ```
 
 Проверка: `http://127.0.0.1:8000/health` → `{"status":"ok"}`.
-Интерактивная документация API (Swagger UI, можно отправлять запросы из
-браузера): `http://127.0.0.1:8000/docs`.
+
+- **Демо с кнопками кейсов:** `http://127.0.0.1:8000/` — жмёшь кейс,
+  подставляются `meta.json` + `query.jpg`, потом Localize.
+- **Swagger:** `http://127.0.0.1:8000/docs` — в `POST /localize` можно
+  загрузить `image` и файл **`meta`** (`meta.json`), поля формы тогда не
+  обязательны.
 
 ### 3. Отправить пример
 
@@ -666,7 +670,6 @@ notebooks/           пошаговый разбор и демо SuperPoint + Li
 tests/
   test_smoke.py                 офлайн-тесты API и модулей
   test_examples_regression.py   регрессия по examples/ на кэше тайлов
-DEFENSE.md           шпаргалка к защите: демо и ответы на вопросы ТЗ
 Dockerfile, docker-compose.yml
 requirements.txt, requirements-superpoint.txt, pyproject.toml
 ```
@@ -685,6 +688,3 @@ requirements.txt, requirements-superpoint.txt, pyproject.toml
 | `curl` в PowerShell ругается на `-F` | используйте `curl.exe` или `scripts/localize_example.py` |
 | `Activate.ps1 cannot be loaded` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` или запускайте `.\.venv\Scripts\python.exe` напрямую |
 | `ImportError: libGL.so.1` (Linux без GUI) | в `requirements.txt` уже `opencv-python-headless`; удалите конфликтующий `opencv-python` |
-
-Ответы на вопросы защиты — в [`DEFENSE.md`](DEFENSE.md), подробный разбор
-проекта — в [`REVIEW_AND_GUIDE.md`](REVIEW_AND_GUIDE.md).
