@@ -21,6 +21,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app.exceptions import MapFetchError  # noqa: E402
 from app.georeferencer import METERS_PER_DEG_LAT, Georeferencer  # noqa: E402
 from app.localizer import Localizer  # noqa: E402
 from app.map_fetcher import MapFetcher  # noqa: E402
@@ -46,6 +47,10 @@ class CaseSpec:
     noise_sigma: float = 4.0
     blur_ksize: int = 0
     color_shift: tuple[int, int, int] = (0, 0, 0)
+    # Render the query from an archived Esri Wayback release (another capture
+    # date) while the service matches against current World Imagery.
+    query_wayback_release: int | None = None
+    query_date: str | None = None
     expect_success: bool = True
 
 
@@ -102,11 +107,42 @@ CASES = [
         query_size=640,
         hfov_deg=60,
         search_radius_m=2500,
-        brightness=0.25,
-        contrast=1.8,
-        noise_sigma=28,
-        blur_ksize=11,
-        color_shift=(70, -50, 25),
+        noise_sigma=4,
+        query_wayback_release=22692,
+        query_date="2014-10-01",
+        expect_success=True,
+    ),
+    # Failure modes: query from another capture date on hard terrain.
+    CaseSpec(
+        name="case_05_300m_forest_2014",
+        true_lat=55.840,
+        true_lon=37.700,
+        altitude_m=300,
+        prior_error_m=1000,
+        prior_error_bearing_deg=60,
+        yaw_deg=10,
+        query_size=640,
+        hfov_deg=60,
+        search_radius_m=1800,
+        noise_sigma=3,
+        query_wayback_release=22692,
+        query_date="2014-10-01",
+        expect_success=False,
+    ),
+    CaseSpec(
+        name="case_06_300m_city_2014",
+        true_lat=59.931,
+        true_lon=30.360,
+        altitude_m=300,
+        prior_error_m=1000,
+        prior_error_bearing_deg=60,
+        yaw_deg=10,
+        query_size=640,
+        hfov_deg=60,
+        search_radius_m=1800,
+        noise_sigma=3,
+        query_wayback_release=10,
+        query_date="2014-02-20",
         expect_success=False,
     ),
 ]
@@ -212,10 +248,25 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
     plan = Georeferencer().plan(req, (case.query_size, case.query_size))
     search_map = fetcher.fetch(plan)
 
+    query_fetcher = fetcher
+    if case.query_wayback_release is not None:
+        query_fetcher = MapFetcher.wayback(
+            case.query_wayback_release,
+            cache_dir=fetcher.cache_dir,
+            max_tiles_per_side=fetcher.max_tiles_per_side,
+        )
     # Sensor resolution finer than the search map: one zoom above the planned one.
-    query, query_zoom = render_query(
-        fetcher, case.true_lat, case.true_lon, min(19, plan.map_zoom + 1), case
-    )
+    # Old Wayback releases may lack the highest levels; fall back to coarser ones.
+    query_zoom_wanted = min(19, plan.map_zoom + 1)
+    for query_zoom_try in range(query_zoom_wanted, query_zoom_wanted - 4, -1):
+        try:
+            query, query_zoom = render_query(
+                query_fetcher, case.true_lat, case.true_lon, query_zoom_try, case
+            )
+            break
+        except MapFetchError:
+            if query_zoom_try == query_zoom_wanted - 3:
+                raise
     gt_lat, gt_lon = case.true_lat, case.true_lon
     query_path = out_dir / "query.jpg"
     cv2.imwrite(str(query_path), query, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
@@ -226,6 +277,8 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
         "lon_deg": gt_lon,
         "prior_error_m": round(haversine_m(prior_lat, prior_lon, gt_lat, gt_lon), 1),
         "query_source_zoom": query_zoom,
+        "query_source": query_fetcher.source_name,
+        "query_capture_date": case.query_date or "current World Imagery",
         "query_gsd_m": round(plan.gsd_m, 4),
         "expect_success": case.expect_success,
     }
@@ -239,7 +292,8 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
     error = None
     response = None
     try:
-        response = pipeline.run(query_path.read_bytes(), req)
+        run = pipeline.run(query_path.read_bytes(), req)
+        response = run.response
         result = response.model_dump()
         err_m = haversine_m(gt_lat, gt_lon, response.lat_deg, response.lon_deg)
         result["error_vs_expected_m"] = round(err_m, 2)
@@ -253,7 +307,7 @@ def generate_case(case: CaseSpec, out_root: Path, fetcher: MapFetcher) -> dict:
         try:
             vis = make_visualization(
                 query,
-                pipeline.last_map_raster or search_map,
+                run.map_raster,
                 prior_lat,
                 prior_lon,
                 response.lat_deg,

@@ -10,8 +10,9 @@ from pydantic import BaseModel, Field, model_validator
 class LocalizationRequest(BaseModel):
     """Flight / camera metadata from multipart form fields (without the image)."""
 
-    lat_deg: float = Field(..., description="Initial latitude WGS84")
-    lon_deg: float = Field(..., description="Initial longitude WGS84")
+    # Web Mercator tiles only exist within ±85.05° latitude.
+    lat_deg: float = Field(..., ge=-85.0, le=85.0, description="Initial latitude WGS84")
+    lon_deg: float = Field(..., ge=-180.0, le=180.0, description="Initial longitude WGS84")
     altitude_m: float = Field(..., ge=100.0, le=800.0, description="Flight altitude, m")
     yaw_deg: float = Field(..., description="Yaw / heading, degrees")
     pitch_deg: float = Field(..., description="Pitch, degrees (0 ≈ nadir)")

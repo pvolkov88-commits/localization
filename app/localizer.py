@@ -32,6 +32,13 @@ class _FineMatch:
     residual_px: float
     n_matches: int
     backend: str
+    # Best competing hypothesis fitted on the outliers of the first one.
+    second_inliers: int = 0
+    second_offset_px: float = 0.0
+
+    @property
+    def ambiguity_ratio(self) -> float:
+        return self.second_inliers / max(self.n_inliers, 1)
 
 
 class Localizer:
@@ -45,6 +52,7 @@ class Localizer:
         coarse_roi_threshold: float = 0.25,
         min_query_side: int = 48,
         scale_bounds: tuple[float, float] = (0.6, 1.7),
+        max_ambiguity: float = 0.6,
     ) -> None:
         self.echo_prior = echo_prior
         self.min_confidence = min_confidence
@@ -55,6 +63,9 @@ class Localizer:
         self.min_query_side = min_query_side
         # Allowed ratio measured/expected scale; outside → wrong match or bad altitude.
         self.scale_bounds = scale_bounds
+        # Reject when a second, spatially distinct hypothesis has this fraction
+        # of the best one's inliers (repetitive terrain).
+        self.max_ambiguity = max_ambiguity
 
     def localize(
         self,
@@ -110,7 +121,8 @@ class Localizer:
         coarse = self._coarse_locate(query_work, map_work, -plan.yaw_deg)
         if coarse is None:
             raise LocalizationNotConverged("Coarse template matching failed")
-        ccx, ccy, coarse_score = coarse
+        ccx, ccy, coarse_score, coarse_second = coarse
+        coarse_peak_ratio = coarse_second / coarse_score if coarse_score > 1e-6 else 1.0
 
         if coarse_score >= self.coarse_roi_threshold:
             half = int(0.9 * max(query_work.shape[:2]))
@@ -130,10 +142,16 @@ class Localizer:
         # --- Fine: SIFT/ORB + RANSAC similarity ---
         fine = self._fine_match(query_work, mask_work, roi)
         if fine is None:
-            # Coarse-only is easy to fake on repetitive texture — demand a strong peak.
+            # Coarse-only is easy to fake on repetitive texture — demand a strong,
+            # unique peak.
             if coarse_score < 0.60:
                 raise LocalizationNotConverged(
                     f"Fine matching failed and coarse score too low ({coarse_score:.3f})"
+                )
+            if coarse_peak_ratio > 0.9:
+                raise LocalizationNotConverged(
+                    f"Fine matching failed and coarse peak is ambiguous "
+                    f"(second/first = {coarse_peak_ratio:.2f})"
                 )
             mx = ccx / map_scale
             my = ccy / map_scale
@@ -141,6 +159,7 @@ class Localizer:
             diagnostics = {
                 "method": "coarse_only",
                 "coarse_score": float(coarse_score),
+                "coarse_peak_ratio": float(coarse_peak_ratio),
                 "n_inliers": 0,
                 "map_scale": map_scale,
             }
@@ -152,6 +171,20 @@ class Localizer:
                 raise LocalizationNotConverged(
                     f"Implausible scale {affine_scale:.2f} vs expected 1.0 "
                     f"(check altitude / camera FOV)"
+                )
+            # Lowe's ratio test drops descriptors with two equally good matches,
+            # so exact repeats are invisible to the fine stage; the correlation
+            # map still shows them as a second peak of the same height. Weak
+            # peaks (tilted or cross-date frames) are flat and say nothing.
+            if coarse_score >= 0.7 and coarse_peak_ratio > 0.9:
+                raise LocalizationNotConverged(
+                    f"Ambiguous match: second correlation peak is "
+                    f"{coarse_peak_ratio:.2f} of the first (repetitive terrain)"
+                )
+            if fine.ambiguity_ratio > self.max_ambiguity:
+                raise LocalizationNotConverged(
+                    f"Ambiguous match: second hypothesis {fine.second_offset_px:.0f} px "
+                    f"away has {fine.second_inliers}/{fine.n_inliers} inliers"
                 )
 
             # Query center in query_work coords → ROI → map_work → full map pixels.
@@ -175,6 +208,7 @@ class Localizer:
                     0.0,
                     1.0,
                 )
+                * (1.0 - 0.5 * fine.ambiguity_ratio)
             )
             # Scale and rotation of the fit are measurements too (altitude, yaw error).
             gsd_measured_m = plan.gsd_m * affine_scale
@@ -187,7 +221,10 @@ class Localizer:
                 "method": "coarse_plus_features",
                 "search_area": search_area,
                 "coarse_score": float(coarse_score),
+                "coarse_peak_ratio": float(coarse_peak_ratio),
                 "n_inliers": int(fine.n_inliers),
+                "second_hypothesis_inliers": int(fine.second_inliers),
+                "ambiguity_ratio": float(fine.ambiguity_ratio),
                 "n_matches": int(fine.n_matches),
                 "inlier_ratio": float(fine.inlier_ratio),
                 "residual_px": float(fine.residual_px),
@@ -238,8 +275,12 @@ class Localizer:
 
     def _coarse_locate(
         self, query: np.ndarray, map_img: np.ndarray, rotation_deg: float
-    ) -> tuple[float, float, float] | None:
-        """Return (center_x, center_y, score) of the query center in map_img coords."""
+    ) -> tuple[float, float, float, float] | None:
+        """Return (center_x, center_y, score, second_score) in map_img coords.
+
+        second_score is the best peak outside the template footprint around
+        the first one: close to score on repetitive or textureless terrain.
+        """
         q_gray = self._preprocess(query)
         m_gray = self._preprocess(map_img)
 
@@ -268,9 +309,15 @@ class Localizer:
         if not np.isfinite(max_val):
             return None
 
-        cx = (max_loc[0] + q_small.shape[1] / 2.0) / m_s
-        cy = (max_loc[1] + q_small.shape[0] / 2.0) / m_s
-        return cx, cy, float(max_val)
+        th, tw = q_small.shape[:2]
+        suppressed = result.copy()
+        sx0, sy0 = max(0, max_loc[0] - tw // 2), max(0, max_loc[1] - th // 2)
+        suppressed[sy0 : max_loc[1] + th // 2 + 1, sx0 : max_loc[0] + tw // 2 + 1] = -1.0
+        second_val = float(suppressed.max()) if suppressed.size else -1.0
+
+        cx = (max_loc[0] + tw / 2.0) / m_s
+        cy = (max_loc[1] + th / 2.0) / m_s
+        return cx, cy, float(max_val), max(second_val, 0.0)
 
     def _fine_match(
         self, query: np.ndarray, query_mask: np.ndarray, roi: np.ndarray
@@ -312,10 +359,14 @@ class Localizer:
         if inliers < self.min_inliers:
             return None
 
-        inlier_src = src[mask.ravel() == 1]
-        inlier_dst = dst[mask.ravel() == 1]
+        is_inlier = mask.ravel() == 1
+        inlier_src = src[is_inlier]
+        inlier_dst = dst[is_inlier]
         pred = cv2.transform(inlier_src, M)
         residual = float(np.linalg.norm(pred - inlier_dst, axis=2).mean())
+        second_inliers, second_offset = self._second_hypothesis(
+            src[~is_inlier], dst[~is_inlier], M, query.shape[:2]
+        )
         return _FineMatch(
             M=M,
             n_inliers=inliers,
@@ -323,7 +374,44 @@ class Localizer:
             residual_px=residual,
             n_matches=len(good),
             backend=backend,
+            second_inliers=second_inliers,
+            second_offset_px=second_offset,
         )
+
+    def _second_hypothesis(
+        self,
+        src: np.ndarray,
+        dst: np.ndarray,
+        M_best: np.ndarray,
+        query_shape: tuple[int, int],
+    ) -> tuple[int, float]:
+        """Fit RANSAC again on the leftover matches.
+
+        Counts only a plausible-scale model that puts the query center at least
+        a quarter of the query size away from the best one; a nearby second
+        model is the same place, not a competing one.
+        """
+        if len(src) < self.min_inliers:
+            return 0, 0.0
+        M2, mask2 = cv2.estimateAffinePartial2D(
+            src, dst, method=cv2.RANSAC, ransacReprojThreshold=5.0,
+            maxIters=2000, confidence=0.99,
+        )
+        if M2 is None or mask2 is None:
+            return 0, 0.0
+        n2 = int(mask2.ravel().sum())
+        scale2 = float(np.hypot(M2[0, 0], M2[1, 0]))
+        lo, hi = self.scale_bounds
+        if n2 < self.min_inliers or not lo <= scale2 <= hi:
+            return 0, 0.0
+        h, w = query_shape
+        center = np.array([[[w / 2.0, h / 2.0]]], dtype=np.float32)
+        offset = float(
+            np.linalg.norm(cv2.transform(center, M2) - cv2.transform(center, M_best))
+        )
+        if offset < 0.25 * max(h, w):
+            return 0, offset
+        return n2, offset
 
     @staticmethod
     def _detect_describe(

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.exceptions import LocalizationNotConverged
 from app.georeferencer import METERS_PER_DEG_LAT, Georeferencer, SearchPlan
 from app.localizer import Localizer
 from app.main import app, pipeline
@@ -62,6 +63,28 @@ def test_localize_missing_camera_400(client: TestClient, tiny_jpeg: bytes) -> No
             "pitch_deg": 0,
             "roll_deg": 0,
         },
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("field,value", [("lat_deg", 89.0), ("lon_deg", 200.0)])
+def test_localize_out_of_range_coords_400(
+    client: TestClient, tiny_jpeg: bytes, field: str, value: float
+) -> None:
+    data = {
+        "lat_deg": 55.75,
+        "lon_deg": 37.62,
+        "altitude_m": 300,
+        "yaw_deg": 0,
+        "pitch_deg": 0,
+        "roll_deg": 0,
+        "hfov_deg": 60,
+    }
+    data[field] = value
+    r = client.post(
+        "/localize",
+        files={"image": ("query.jpg", tiny_jpeg, "image/jpeg")},
+        data=data,
     )
     assert r.status_code == 400
 
@@ -203,6 +226,59 @@ def test_localizer_recovers_synthetic_shift() -> None:
     assert result.confidence >= 0.15
 
 
+def _synthetic_raster(map_img: np.ndarray, lat0: float = 55.75, lon0: float = 37.62) -> MapRaster:
+    radius_m = 400.0
+    d_lat = radius_m / METERS_PER_DEG_LAT
+    d_lon = radius_m / (METERS_PER_DEG_LAT * math.cos(math.radians(lat0)))
+    return MapRaster(
+        image=map_img,
+        north=lat0 + d_lat,
+        west=lon0 - d_lon,
+        south=lat0 - d_lat,
+        east=lon0 + d_lon,
+        source="synthetic",
+        zoom=17,
+    )
+
+
+def _plan_for(raster: MapRaster, query: np.ndarray) -> SearchPlan:
+    lat, lon = raster.pixel_to_latlon(raster.width / 2, raster.height / 2)
+    return SearchPlan(
+        center_lat_deg=lat,
+        center_lon_deg=lon,
+        search_radius_m=400.0,
+        gsd_m=raster.meters_per_pixel,
+        map_zoom=17,
+        yaw_deg=0,
+        pitch_deg=0,
+        roll_deg=0,
+        altitude_m=200.0,
+        image_width_px=query.shape[1],
+        image_height_px=query.shape[0],
+        hfov_deg=60,
+        vfov_deg=45,
+        aircraft_lat_deg=lat,
+        aircraft_lon_deg=lon,
+        footprint_offset_north_m=0.0,
+        footprint_offset_east_m=0.0,
+    )
+
+
+def test_localizer_rejects_repeated_terrain() -> None:
+    """The same patch twice on the map → two equally good fits → 422."""
+    rng = np.random.default_rng(7)
+    map_img = rng.integers(40, 80, size=(900, 900, 3), dtype=np.uint8)
+    patch = _pattern_image(240, 240, seed=3)
+    map_img[100:340, 100:340] = patch
+    map_img[500:740, 560:800] = patch
+    raster = _synthetic_raster(map_img)
+
+    with pytest.raises(LocalizationNotConverged, match="[Aa]mbiguous"):
+        Localizer(min_confidence=0.15, min_inliers=8).localize(
+            patch.copy(), raster, _plan_for(raster, patch)
+        )
+
+
 def test_pipeline_offline_stub_echo() -> None:
     pipe = LocalizationPipeline(
         map_fetcher=MapFetcher(use_stub=True),
@@ -221,6 +297,6 @@ def test_pipeline_offline_stub_echo() -> None:
         hfov_deg=60,
         search_radius_m=500,
     )
-    resp = pipe.run(buf.tobytes(), meta)
+    resp = pipe.run(buf.tobytes(), meta).response
     assert resp.lat_deg == pytest.approx(55.75)
     assert "gsd_m" in resp.diagnostics

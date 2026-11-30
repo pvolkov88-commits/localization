@@ -3,6 +3,8 @@
   "lon_deg": 37.64,
   "prior_error_m": 1498.3,
   "query_source_zoom": 17,
+  "query_source": "esri-wayback-22692",
+  "query_capture_date": "2014-10-01",
   "query_gsd_m": 1.4434,
-  "expect_success": false
+  "expect_success": true
 }

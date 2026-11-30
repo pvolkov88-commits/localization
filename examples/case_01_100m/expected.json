@@ -3,6 +3,8 @@
   "lon_deg": 37.618423,
   "prior_error_m": 499.4,
   "query_source_zoom": 19,
+  "query_source": "esri-world-imagery",
+  "query_capture_date": "current World Imagery",
   "query_gsd_m": 0.2255,
   "expect_success": true
 }

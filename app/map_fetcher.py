@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,9 +25,16 @@ ESRI_WORLD_IMAGERY = (
     "World_Imagery/MapServer/tile/{z}/{y}/{x}"
 )
 
+# Esri Wayback: archived World Imagery releases, `{release}` from waybackconfig.json.
+ESRI_WAYBACK = (
+    "https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/"
+    "WMTS/1.0.0/default028mm/MapServer/tile/{release}/{z}/{y}/{x}"
+)
+
 TILE_SIZE = 256
 DEFAULT_MAX_TILES_PER_SIDE = 16  # 16×16 × 256 ≈ 4096 px
 USER_AGENT = "uav-visual-localization-prototype/0.1 (educational)"
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
 @dataclass
@@ -97,6 +106,8 @@ class MapFetcher:
         tile_url: str = ESRI_WORLD_IMAGERY,
         max_tiles_per_side: int = DEFAULT_MAX_TILES_PER_SIDE,
         timeout_s: float = 30.0,
+        max_workers: int = 8,
+        max_retries: int = 3,
     ) -> None:
         self.cache_dir = Path(cache_dir)
         self.use_stub = use_stub
@@ -104,6 +115,17 @@ class MapFetcher:
         self.tile_url = tile_url
         self.max_tiles_per_side = max_tiles_per_side
         self.timeout_s = timeout_s
+        self.max_workers = max_workers
+        self.max_retries = max_retries
+
+    @classmethod
+    def wayback(cls, release: int | str, **kwargs) -> MapFetcher:
+        """Fetcher for one archived Esri World Imagery release (another date)."""
+        return cls(
+            source_name=f"esri-wayback-{release}",
+            tile_url=ESRI_WAYBACK.replace("{release}", str(release)),
+            **kwargs,
+        )
 
     def fetch(self, plan: SearchPlan) -> MapRaster:
         if self.use_stub:
@@ -192,20 +214,22 @@ class MapFetcher:
             )
 
         canvas = np.zeros((n_y * TILE_SIZE, n_x * TILE_SIZE, 3), dtype=np.uint8)
+        coords = [
+            (tx, ty) for ty in range(y_min, y_max + 1) for tx in range(x_min, x_max + 1)
+        ]
         with httpx.Client(
             timeout=self.timeout_s,
             headers={"User-Agent": USER_AGENT},
             follow_redirects=True,
-        ) as client:
-            for ty in range(y_min, y_max + 1):
-                for tx in range(x_min, x_max + 1):
-                    tile = self._load_tile(client, zoom, tx, ty)
-                    row = ty - y_min
-                    col = tx - x_min
-                    canvas[
-                        row * TILE_SIZE : (row + 1) * TILE_SIZE,
-                        col * TILE_SIZE : (col + 1) * TILE_SIZE,
-                    ] = tile
+        ) as client, ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            tiles = pool.map(lambda c: self._load_tile(client, zoom, c[0], c[1]), coords)
+            for (tx, ty), tile in zip(coords, tiles):
+                row = ty - y_min
+                col = tx - x_min
+                canvas[
+                    row * TILE_SIZE : (row + 1) * TILE_SIZE,
+                    col * TILE_SIZE : (col + 1) * TILE_SIZE,
+                ] = tile
 
         # Exact geographic bounds of the stitched tile grid (NW of first, SE of last+1).
         nw_lat, nw_lon = tile_nw_latlon(x_min, y_min, zoom)
@@ -232,11 +256,7 @@ class MapFetcher:
                 return img
 
         url = self.tile_url.format(z=z, x=x, y=y)
-        try:
-            resp = client.get(url)
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise MapFetchError(f"Tile download failed {url}: {exc}") from exc
+        resp = self._get_with_retry(client, url)
 
         arr = np.frombuffer(resp.content, dtype=np.uint8)
         img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -248,6 +268,30 @@ class MapFetcher:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_bytes(resp.content)
         return img
+
+    def _get_with_retry(self, client: httpx.Client, url: str) -> httpx.Response:
+        delay_s = 0.5
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                resp = client.get(url)
+                if resp.status_code not in RETRYABLE_STATUS:
+                    resp.raise_for_status()
+                    return resp
+                error: Exception = httpx.HTTPStatusError(
+                    f"status {resp.status_code}", request=resp.request, response=resp
+                )
+            except httpx.HTTPStatusError as exc:
+                raise MapFetchError(f"Tile download failed {url}: {exc}") from exc
+            except httpx.TransportError as exc:
+                error = exc
+            if attempt == self.max_retries:
+                raise MapFetchError(
+                    f"Tile download failed {url} after {attempt} attempts: {error}"
+                ) from error
+            logger.warning("Retry %d for %s: %s", attempt, url, error)
+            time.sleep(delay_s)
+            delay_s *= 2
+        raise AssertionError("unreachable")
 
     def _stub_raster(self, plan: SearchPlan) -> MapRaster:
         cos_lat = max(math.cos(math.radians(plan.center_lat_deg)), 1e-6)

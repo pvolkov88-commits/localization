@@ -12,7 +12,9 @@ from dataclasses import dataclass
 
 from app.models import LocalizationRequest
 
-# Mean meters per degree of latitude (WGS84); lon uses cos(lat) scaling.
+# Spherical approximation: 1° of arc on a sphere of R = 6378.137 km (equatorial
+# degree of longitude). True WGS84 degree of latitude is 110 574–111 694 m, so
+# this is up to ~0.7% off; lon additionally scales with cos(lat).
 METERS_PER_DEG_LAT = 111_320.0
 
 

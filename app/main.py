@@ -38,7 +38,7 @@ def health() -> HealthResponse:
         500: {"model": ErrorResponse},
     },
 )
-async def localize(
+def localize(
     image: UploadFile = File(..., description="PNG/JPEG UAV frame"),
     lat_deg: float = Form(...),
     lon_deg: float = Form(...),
@@ -81,12 +81,14 @@ async def localize(
     except Exception as exc:  # pydantic ValidationError
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
-    raw = await image.read()
+    # Sync endpoint: FastAPI runs it in a threadpool, so blocking OpenCV and
+    # tile downloads do not stall the event loop.
+    raw = image.file.read()
     if not raw:
         return JSONResponse(status_code=400, content={"detail": "Empty image upload"})
 
     try:
-        return pipeline.run(raw, meta)
+        return pipeline.run(raw, meta).response
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
     except LocalizationNotConverged as exc:

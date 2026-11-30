@@ -55,12 +55,24 @@ class NoiseModel:
     prior_m: float = 0.0  # extra prior position noise (0 = keep example prior)
 
 
+NOISE_PROFILES = {
+    # Typical small-UAV AHRS: attitude 1σ ≈ 1–2°, baro/AGL a few meters.
+    "full": NoiseModel(),
+    # Same, but pitch/roll exact: isolates the image-matching error.
+    "no_tilt": NoiseModel(pitch_deg=0.0, roll_deg=0.0),
+}
+
+CONF_THRESHOLDS = [0.0, 0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+
+
 @dataclass
 class TrialResult:
     ok: bool
     err_m: float | None
     confidence: float | None
     reason: str | None
+    # 1σ per axis of the position error predicted from tilt noise: h·tan(σ_tilt).
+    predicted_tilt_sigma_m: float = 0.0
 
 
 def run_trial(
@@ -96,15 +108,40 @@ def run_trial(
     # the planned search center by ~h·tan(δθ); for δθ~2° that is tens of meters
     # and stays inside the raster. Noisy altitude/yaw/pitch drive Localizer.
     plan = Georeferencer().plan(req, (w, h))
+    tilt_sigma_m = base_meta["altitude_m"] * math.tan(
+        math.radians(max(noise.pitch_deg, noise.roll_deg))
+    )
     try:
         result = localizer.localize(query_bgr, map_raster, plan)
     except LocalizationNotConverged as exc:
-        return TrialResult(ok=False, err_m=None, confidence=None, reason=str(exc))
+        return TrialResult(
+            ok=False, err_m=None, confidence=None, reason=str(exc),
+            predicted_tilt_sigma_m=tilt_sigma_m,
+        )
 
     err = haversine_m(gt_lat, gt_lon, result.lat_deg, result.lon_deg)
     return TrialResult(
-        ok=True, err_m=err, confidence=result.confidence, reason=None
+        ok=True, err_m=err, confidence=result.confidence, reason=None,
+        predicted_tilt_sigma_m=tilt_sigma_m,
     )
+
+
+def threshold_sweep(trials: list[TrialResult], err_threshold_m: float) -> list[dict]:
+    """Accept/efficiency/fake rate if the service rejected below each confidence."""
+    n = max(len(trials), 1)
+    rows = []
+    for thr in CONF_THRESHOLDS:
+        accepted = [t for t in trials if t.ok and (t.confidence or 0.0) >= thr]
+        good = [t for t in accepted if t.err_m < err_threshold_m]
+        rows.append(
+            {
+                "conf_threshold": thr,
+                "accept_rate": len(accepted) / n,
+                "efficiency": len(good) / n,
+                "fake_rate": (len(accepted) - len(good)) / n,
+            }
+        )
+    return rows
 
 
 def summarize(
@@ -129,8 +166,14 @@ def summarize(
     def pct(xs: list[float], p: float) -> float | None:
         if not xs:
             return None
-        return float(np.percentile(xs, p))
+        return round(float(np.percentile(xs, p)), 2)
 
+    tilt_sigma = trials[0].predicted_tilt_sigma_m if trials else 0.0
+    # Radial error of a 2D isotropic Gaussian with σ per axis: median = 1.177σ.
+    predicted_median = 1.177 * tilt_sigma
+    # Pull: error in units of the tilt-predicted σ; > 3 means "not explained by
+    # attitude noise" — a genuinely wrong match.
+    pulls = [e / tilt_sigma for e in errors] if tilt_sigma > 0 else []
     summary = {
         "case": name,
         "n": n,
@@ -141,6 +184,11 @@ def summarize(
         "reject_rate": rejects / n,
         "err_median_m": pct(errors, 50),
         "err_p90_m": pct(errors, 90),
+        "predicted_tilt_sigma_per_axis_m": round(tilt_sigma, 2),
+        "predicted_err_median_m": round(predicted_median, 2),
+        "outlier_rate_pull_gt3": (
+            sum(1 for p in pulls if p > 3.0) / n if pulls else None
+        ),
         "err_threshold_m": err_threshold_m,
         "conf_fake_threshold": conf_fake,
     }
@@ -148,7 +196,8 @@ def summarize(
         f"{name}: efficiency={summary['efficiency']:.2%}  "
         f"fake_rate={summary['fake_rate']:.2%}  "
         f"reject={summary['reject_rate']:.2%}  "
-        f"err_med={summary['err_median_m']} m  "
+        f"err_med={summary['err_median_m']} m "
+        f"(tilt-predicted {summary['predicted_err_median_m']} m)  "
         f"err_p90={summary['err_p90_m']} m"
     )
     return summary
@@ -214,7 +263,10 @@ def pitch_roundtrip_check(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--n", type=int, default=40, help="trials per case")
+    parser.add_argument("--n", type=int, default=100, help="trials per case and profile")
+    parser.add_argument(
+        "--profiles", nargs="*", default=list(NOISE_PROFILES), choices=list(NOISE_PROFILES)
+    )
     parser.add_argument(
         "--cases",
         nargs="*",
@@ -225,15 +277,14 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--skip-pitch-roundtrip", action="store_true")
     args = parser.parse_args()
+    # Windows consoles default to cp1252 and cannot print "≈" / "°".
+    sys.stdout.reconfigure(encoding="utf-8")
 
     fetcher = MapFetcher(cache_dir=ROOT / ".cache" / "tiles", max_tiles_per_side=18)
     localizer = Localizer()
-    noise = NoiseModel()
     rng = np.random.default_rng(args.seed)
 
-    summaries = []
-    pitch_rows = []
-
+    cases = []
     for name in args.cases:
         case_dir = ROOT / "examples" / name
         meta = json.loads((case_dir / "meta.json").read_text(encoding="utf-8"))
@@ -242,31 +293,44 @@ def main() -> int:
         if query is None:
             print(f"[skip] {name}: no query.jpg")
             continue
-
-        req = LocalizationRequest(**meta)
         h, w = query.shape[:2]
-        plan = Georeferencer().plan(req, (w, h))
-        print(f"\n=== {name}: fetching map zoom≈{plan.map_zoom} ===")
-        map_raster = fetcher.fetch(plan)
+        plan = Georeferencer().plan(LocalizationRequest(**meta), (w, h))
+        print(f"=== {name}: fetching map zoom≈{plan.map_zoom} ===")
+        cases.append((name, case_dir, meta, expected, query, fetcher.fetch(plan)))
 
-        trials = [
-            run_trial(
-                query,
-                map_raster,
-                meta,
-                expected["lat_deg"],
-                expected["lon_deg"],
-                noise,
-                rng,
-                localizer,
+    profiles = {}
+    for profile in args.profiles:
+        noise = NOISE_PROFILES[profile]
+        print(f"\n##### profile '{profile}': {noise.__dict__}")
+        summaries = []
+        all_trials: list[TrialResult] = []
+        for name, _, meta, expected, query, map_raster in cases:
+            trials = [
+                run_trial(
+                    query, map_raster, meta, expected["lat_deg"], expected["lon_deg"],
+                    noise, rng, localizer,
+                )
+                for _ in range(args.n)
+            ]
+            all_trials.extend(trials)
+            summary = summarize(name, trials, args.err_threshold_m, args.conf_fake)
+            summary["threshold_sweep"] = threshold_sweep(trials, args.err_threshold_m)
+            summaries.append(summary)
+        profiles[profile] = {
+            "noise_model_1sigma": noise.__dict__,
+            "summaries": summaries,
+            "threshold_sweep_all_cases": threshold_sweep(all_trials, args.err_threshold_m),
+        }
+        print("conf_thr  accept  efficiency  fake")
+        for row in profiles[profile]["threshold_sweep_all_cases"]:
+            print(
+                f"  {row['conf_threshold']:.2f}   {row['accept_rate']:.2%}  "
+                f"{row['efficiency']:.2%}     {row['fake_rate']:.2%}"
             )
-            for _ in range(args.n)
-        ]
-        summaries.append(
-            summarize(name, trials, args.err_threshold_m, args.conf_fake)
-        )
 
-        if not args.skip_pitch_roundtrip:
+    pitch_rows = []
+    if not args.skip_pitch_roundtrip:
+        for name, case_dir, *_ in cases:
             try:
                 pitch_rows.append(pitch_roundtrip_check(case_dir, fetcher))
             except Exception as exc:  # noqa: BLE001
@@ -276,11 +340,11 @@ def main() -> int:
     out_dir = ROOT / "examples" / "monte_carlo"
     out_dir.mkdir(parents=True, exist_ok=True)
     payload = {
-        "noise_model_1sigma": noise.__dict__,
         "err_threshold_m": args.err_threshold_m,
         "conf_fake_threshold": args.conf_fake,
         "n_per_case": args.n,
-        "summaries": summaries,
+        "seed": args.seed,
+        "profiles": profiles,
         "pitch_roundtrip": pitch_rows,
     }
     out_path = out_dir / "meta_noise_summary.json"

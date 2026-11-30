@@ -46,9 +46,12 @@ def run_case(client: httpx.Client, url: str, case: str) -> bool:
             data={k: str(v) for k, v in meta.items()},
         )
 
+    expect_success = expected.get("expect_success", True) if expected else True
     if resp.status_code != 200:
-        print(f"[{resp.status_code}] {case}: {resp.json().get('detail')}")
-        return False
+        expected_reject = resp.status_code == 422 and not expect_success
+        tag = " (expected failure mode)" if expected_reject else ""
+        print(f"[{resp.status_code}] {case}: {resp.json().get('detail')}{tag}")
+        return expected_reject
 
     body = resp.json()
     line = (
@@ -62,7 +65,7 @@ def run_case(client: httpx.Client, url: str, case: str) -> bool:
         err = haversine_m(
             body["lat_deg"], body["lon_deg"], expected["lat_deg"], expected["lon_deg"]
         )
-        line += f" | prior error {prior_err:.0f} m → {err:.1f} m"
+        line += f" | prior error {prior_err:.0f} m -> {err:.1f} m"
     print(line)
     return True
 
@@ -75,6 +78,8 @@ def main() -> int:
     # First request on a cold tile cache downloads up to ~300 tiles.
     parser.add_argument("--timeout", type=float, default=300.0)
     args = parser.parse_args()
+    # Windows consoles default to cp1252 and cannot print "→".
+    sys.stdout.reconfigure(encoding="utf-8")
 
     cases = (
         sorted(p.name for p in EXAMPLES.glob("case_*") if (p / "meta.json").exists())

@@ -1,68 +1,660 @@
 {
-  "noise_model_1sigma": {
-    "altitude_m": 5.0,
-    "yaw_deg": 3.0,
-    "pitch_deg": 2.0,
-    "roll_deg": 2.0,
-    "prior_m": 0.0
-  },
   "err_threshold_m": 25.0,
   "conf_fake_threshold": 0.5,
-  "n_per_case": 30,
-  "summaries": [
-    {
-      "case": "case_01_100m",
-      "n": 30,
-      "n_success": 30,
-      "n_reject_422": 0,
-      "efficiency": 1.0,
-      "fake_rate": 0.0,
-      "reject_rate": 0.0,
-      "err_median_m": 4.752232343649666,
-      "err_p90_m": 7.588776678315521,
-      "err_threshold_m": 25.0,
-      "conf_fake_threshold": 0.5
+  "n_per_case": 100,
+  "seed": 0,
+  "profiles": {
+    "full": {
+      "noise_model_1sigma": {
+        "altitude_m": 5.0,
+        "yaw_deg": 3.0,
+        "pitch_deg": 2.0,
+        "roll_deg": 2.0,
+        "prior_m": 0.0
+      },
+      "summaries": [
+        {
+          "case": "case_01_100m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 1.0,
+          "fake_rate": 0.0,
+          "reject_rate": 0.0,
+          "err_median_m": 4.42,
+          "err_p90_m": 8.91,
+          "predicted_tilt_sigma_per_axis_m": 3.49,
+          "predicted_err_median_m": 4.11,
+          "outlier_rate_pull_gt3": 0.04,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.97,
+              "efficiency": 0.97,
+              "fake_rate": 0.0
+            }
+          ]
+        },
+        {
+          "case": "case_02_300m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 0.93,
+          "fake_rate": 0.07,
+          "reject_rate": 0.0,
+          "err_median_m": 13.76,
+          "err_p90_m": 24.35,
+          "predicted_tilt_sigma_per_axis_m": 10.48,
+          "predicted_err_median_m": 12.33,
+          "outlier_rate_pull_gt3": 0.02,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 1.0,
+              "efficiency": 0.93,
+              "fake_rate": 0.07
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.83,
+              "efficiency": 0.78,
+              "fake_rate": 0.05
+            }
+          ]
+        },
+        {
+          "case": "case_03_600m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 0.57,
+          "fake_rate": 0.43,
+          "reject_rate": 0.0,
+          "err_median_m": 22.2,
+          "err_p90_m": 45.51,
+          "predicted_tilt_sigma_per_axis_m": 20.95,
+          "predicted_err_median_m": 24.66,
+          "outlier_rate_pull_gt3": 0.03,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 0.57,
+              "fake_rate": 0.43
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 0.97,
+              "efficiency": 0.56,
+              "fake_rate": 0.41
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.59,
+              "efficiency": 0.38,
+              "fake_rate": 0.21
+            }
+          ]
+        },
+        {
+          "case": "case_04_800m",
+          "n": 100,
+          "n_success": 76,
+          "n_reject_422": 24,
+          "efficiency": 0.21,
+          "fake_rate": 0.48,
+          "reject_rate": 0.24,
+          "err_median_m": 37.89,
+          "err_p90_m": 62.6,
+          "predicted_tilt_sigma_per_axis_m": 27.94,
+          "predicted_err_median_m": 32.88,
+          "outlier_rate_pull_gt3": 0.0,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 0.76,
+              "efficiency": 0.21,
+              "fake_rate": 0.55
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 0.76,
+              "efficiency": 0.21,
+              "fake_rate": 0.55
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 0.76,
+              "efficiency": 0.21,
+              "fake_rate": 0.55
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 0.67,
+              "efficiency": 0.19,
+              "fake_rate": 0.48
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 0.17,
+              "efficiency": 0.07,
+              "fake_rate": 0.1
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            }
+          ]
+        }
+      ],
+      "threshold_sweep_all_cases": [
+        {
+          "conf_threshold": 0.0,
+          "accept_rate": 0.94,
+          "efficiency": 0.6775,
+          "fake_rate": 0.2625
+        },
+        {
+          "conf_threshold": 0.25,
+          "accept_rate": 0.94,
+          "efficiency": 0.6775,
+          "fake_rate": 0.2625
+        },
+        {
+          "conf_threshold": 0.4,
+          "accept_rate": 0.94,
+          "efficiency": 0.6775,
+          "fake_rate": 0.2625
+        },
+        {
+          "conf_threshold": 0.5,
+          "accept_rate": 0.9175,
+          "efficiency": 0.6725,
+          "fake_rate": 0.245
+        },
+        {
+          "conf_threshold": 0.6,
+          "accept_rate": 0.7925,
+          "efficiency": 0.6425,
+          "fake_rate": 0.15
+        },
+        {
+          "conf_threshold": 0.7,
+          "accept_rate": 0.75,
+          "efficiency": 0.625,
+          "fake_rate": 0.125
+        },
+        {
+          "conf_threshold": 0.8,
+          "accept_rate": 0.7425,
+          "efficiency": 0.6225,
+          "fake_rate": 0.12
+        },
+        {
+          "conf_threshold": 0.9,
+          "accept_rate": 0.5975,
+          "efficiency": 0.5325,
+          "fake_rate": 0.065
+        }
+      ]
     },
-    {
-      "case": "case_02_300m",
-      "n": 30,
-      "n_success": 30,
-      "n_reject_422": 0,
-      "efficiency": 0.8,
-      "fake_rate": 0.2,
-      "reject_rate": 0.0,
-      "err_median_m": 16.616476578821086,
-      "err_p90_m": 30.01109107753504,
-      "err_threshold_m": 25.0,
-      "conf_fake_threshold": 0.5
-    },
-    {
-      "case": "case_03_600m",
-      "n": 30,
-      "n_success": 30,
-      "n_reject_422": 0,
-      "efficiency": 0.36666666666666664,
-      "fake_rate": 0.6333333333333333,
-      "reject_rate": 0.0,
-      "err_median_m": 26.94785847679957,
-      "err_p90_m": 58.08437041181635,
-      "err_threshold_m": 25.0,
-      "conf_fake_threshold": 0.5
-    },
-    {
-      "case": "case_04_800m",
-      "n": 30,
-      "n_success": 30,
-      "n_reject_422": 0,
-      "efficiency": 0.3333333333333333,
-      "fake_rate": 0.6666666666666666,
-      "reject_rate": 0.0,
-      "err_median_m": 31.700045016457892,
-      "err_p90_m": 64.53784996421923,
-      "err_threshold_m": 25.0,
-      "conf_fake_threshold": 0.5
+    "no_tilt": {
+      "noise_model_1sigma": {
+        "altitude_m": 5.0,
+        "yaw_deg": 3.0,
+        "pitch_deg": 0.0,
+        "roll_deg": 0.0,
+        "prior_m": 0.0
+      },
+      "summaries": [
+        {
+          "case": "case_01_100m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 1.0,
+          "fake_rate": 0.0,
+          "reject_rate": 0.0,
+          "err_median_m": 0.22,
+          "err_p90_m": 0.22,
+          "predicted_tilt_sigma_per_axis_m": 0.0,
+          "predicted_err_median_m": 0.0,
+          "outlier_rate_pull_gt3": null,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            }
+          ]
+        },
+        {
+          "case": "case_02_300m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 1.0,
+          "fake_rate": 0.0,
+          "reject_rate": 0.0,
+          "err_median_m": 0.19,
+          "err_p90_m": 0.24,
+          "predicted_tilt_sigma_per_axis_m": 0.0,
+          "predicted_err_median_m": 0.0,
+          "outlier_rate_pull_gt3": null,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.97,
+              "efficiency": 0.97,
+              "fake_rate": 0.0
+            }
+          ]
+        },
+        {
+          "case": "case_03_600m",
+          "n": 100,
+          "n_success": 100,
+          "n_reject_422": 0,
+          "efficiency": 1.0,
+          "fake_rate": 0.0,
+          "reject_rate": 0.0,
+          "err_median_m": 0.5,
+          "err_p90_m": 0.61,
+          "predicted_tilt_sigma_per_axis_m": 0.0,
+          "predicted_err_median_m": 0.0,
+          "outlier_rate_pull_gt3": null,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 1.0,
+              "efficiency": 1.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 0.97,
+              "efficiency": 0.97,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.63,
+              "efficiency": 0.63,
+              "fake_rate": 0.0
+            }
+          ]
+        },
+        {
+          "case": "case_04_800m",
+          "n": 100,
+          "n_success": 81,
+          "n_reject_422": 19,
+          "efficiency": 0.81,
+          "fake_rate": 0.0,
+          "reject_rate": 0.19,
+          "err_median_m": 4.14,
+          "err_p90_m": 4.7,
+          "predicted_tilt_sigma_per_axis_m": 0.0,
+          "predicted_err_median_m": 0.0,
+          "outlier_rate_pull_gt3": null,
+          "err_threshold_m": 25.0,
+          "conf_fake_threshold": 0.5,
+          "threshold_sweep": [
+            {
+              "conf_threshold": 0.0,
+              "accept_rate": 0.81,
+              "efficiency": 0.81,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.25,
+              "accept_rate": 0.81,
+              "efficiency": 0.81,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.4,
+              "accept_rate": 0.81,
+              "efficiency": 0.81,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.5,
+              "accept_rate": 0.75,
+              "efficiency": 0.75,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.6,
+              "accept_rate": 0.18,
+              "efficiency": 0.18,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.7,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.8,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            },
+            {
+              "conf_threshold": 0.9,
+              "accept_rate": 0.0,
+              "efficiency": 0.0,
+              "fake_rate": 0.0
+            }
+          ]
+        }
+      ],
+      "threshold_sweep_all_cases": [
+        {
+          "conf_threshold": 0.0,
+          "accept_rate": 0.9525,
+          "efficiency": 0.9525,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.25,
+          "accept_rate": 0.9525,
+          "efficiency": 0.9525,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.4,
+          "accept_rate": 0.9525,
+          "efficiency": 0.9525,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.5,
+          "accept_rate": 0.9375,
+          "efficiency": 0.9375,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.6,
+          "accept_rate": 0.795,
+          "efficiency": 0.795,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.7,
+          "accept_rate": 0.75,
+          "efficiency": 0.75,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.8,
+          "accept_rate": 0.7425,
+          "efficiency": 0.7425,
+          "fake_rate": 0.0
+        },
+        {
+          "conf_threshold": 0.9,
+          "accept_rate": 0.65,
+          "efficiency": 0.65,
+          "fake_rate": 0.0
+        }
+      ]
     }
-  ],
+  },
   "pitch_roundtrip": [
     {
       "case": "case_01_100m",
@@ -95,10 +687,10 @@
       "case": "case_04_800m",
       "pitch_deg": 10.0,
       "footprint_offset_m": 141.1,
-      "error_m": 0.16,
-      "confidence": 0.907,
+      "error_m": 3.5,
+      "confidence": 0.567,
       "nadir_warp_applied": true,
-      "n_inliers": 189
+      "n_inliers": 21
     }
   ]
 }

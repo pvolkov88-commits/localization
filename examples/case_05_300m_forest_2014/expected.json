@@ -1,0 +1,10 @@
+{
+  "lat_deg": 55.84,
+  "lon_deg": 37.7,
+  "prior_error_m": 998.8,
+  "query_source_zoom": 17,
+  "query_source": "esri-wayback-22692",
+  "query_capture_date": "2014-10-01",
+  "query_gsd_m": 0.5413,
+  "expect_success": false
+}

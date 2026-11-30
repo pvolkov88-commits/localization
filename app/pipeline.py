@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -21,6 +22,15 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+@dataclass
+class PipelineRun:
+    """Response plus intermediate data, returned per call (no shared state)."""
+
+    response: LocalizationResponse
+    query_bgr: np.ndarray
+    map_raster: MapRaster
+
+
 class LocalizationPipeline:
     def __init__(
         self,
@@ -35,12 +45,8 @@ class LocalizationPipeline:
             cache_dir=os.getenv("TILE_CACHE_DIR", ".cache/tiles"),
         )
         self.localizer = localizer or Localizer()
-        self.last_query_bgr: np.ndarray | None = None
-        self.last_map_raster: MapRaster | None = None
 
-    def run(
-        self, image_bytes: bytes, meta: LocalizationRequest
-    ) -> LocalizationResponse:
+    def run(self, image_bytes: bytes, meta: LocalizationRequest) -> PipelineRun:
         t0 = time.perf_counter()
 
         query_bgr = self._decode_image(image_bytes)
@@ -49,9 +55,6 @@ class LocalizationPipeline:
         plan = self.georeferencer.plan(meta, (w, h))
         map_raster = self.map_fetcher.fetch(plan)
         result = self.localizer.localize(query_bgr, map_raster, plan)
-
-        self.last_query_bgr = query_bgr
-        self.last_map_raster = map_raster
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         diagnostics = {
@@ -70,7 +73,7 @@ class LocalizationPipeline:
             **result.diagnostics,
         }
 
-        return LocalizationResponse(
+        response = LocalizationResponse(
             crs_epsg=4326,
             lat_deg=result.lat_deg,
             lon_deg=result.lon_deg,
@@ -81,6 +84,7 @@ class LocalizationPipeline:
             processing_time_ms=round(elapsed_ms, 2),
             diagnostics=diagnostics,
         )
+        return PipelineRun(response=response, query_bgr=query_bgr, map_raster=map_raster)
 
     @staticmethod
     def _decode_image(image_bytes: bytes) -> np.ndarray:

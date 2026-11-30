@@ -5,7 +5,7 @@
   "delta_lat_deg": 0.038897436105258976,
   "delta_lon_deg": 0.04481317184563949,
   "confidence": 0.9578116189688445,
-  "processing_time_ms": 1176.53,
+  "processing_time_ms": 203.25,
   "diagnostics": {
     "gsd_m": 1.3128891341432056,
     "map_zoom": 14,
@@ -18,10 +18,17 @@
       2816,
       2816
     ],
+    "aircraft_lat_deg": 59.89210198509772,
+    "aircraft_lon_deg": 30.31517790176276,
+    "search_center_lat_deg": 59.89210198509772,
+    "search_center_lon_deg": 30.31517790176276,
     "method": "coarse_plus_features",
     "search_area": "coarse_roi",
     "coarse_score": 0.8094419240951538,
+    "coarse_peak_ratio": 0.21740095235837045,
     "n_inliers": 406,
+    "second_hypothesis_inliers": 0,
+    "ambiguity_ratio": 0.0,
     "n_matches": 406,
     "inlier_ratio": 1.0,
     "residual_px": 0.16307063400745392,
@@ -40,7 +47,12 @@
       159,
       159
     ],
-    "yaw_applied_deg": -40.0
+    "yaw_applied_deg": -40.0,
+    "pitch_deg": 0.0,
+    "roll_deg": 0.0,
+    "nadir_warp_applied": false,
+    "footprint_offset_north_m": 0.0,
+    "footprint_offset_east_m": 0.0
   },
   "error_vs_expected_m": 0.5
 }
